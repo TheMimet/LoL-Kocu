@@ -73,6 +73,7 @@ def durum(rol="", kimlik=""):
     olcumler, roller = lolkoc.kiyas_veri(cift)
     rakip_olum = {a["id"]: [[o["bolge"], o["dk"]] for o in b["olumler"]] for a, b in cift}
     etki = lolkoc.etkiler(cift)
+    lp = lolkoc.mac_lp(tum, lolkoc.lig_gecmisi(kimlik or sahip))
     maclar = []
 
     def kisi(p, ben, puan):
@@ -91,7 +92,8 @@ def durum(rol="", kimlik=""):
         maclar.append({
             "id": r["id"], "tarih": r["tarih"], "dk": r["dk"], "kazandi": b["kazandi"], "rol": lolkoc.ROL[b["rol"]],
             "sampiyon": bul(b)[1], "anahtar": bul(b)[0], "rakip": bul(r["rakip"])[1], "rakipAnahtar": bul(r["rakip"])[0],
-            "fark15": r.get("fark15", [None])[0],
+            "fark15": r.get("fark15", [None])[0], "lp": lp.get(r["id"]),
+            "csSeyir": [[k[str(p["pid"])][2] for p in (b, r["rakip"])] for k in m["kareler"]] if fark and len(fark) > 5 else None,
             "kda": [b["o"], b["d"], b["a"]], "cs": r["cs"], "gorus": r["gorus"], "kp": r["kp"],
             "sira": SIRA.get(m.get("kuyruk"), "Diğer") if m.get("kuyruk") is not None else "", "dereceli": m.get("kuyruk") in (420, 440),
             "rozet": lolkoc.rozetler(r), "kisiler": [kisi(p, b, puanlar.get(i)) for i, p in enumerate(m["oyuncular"])],

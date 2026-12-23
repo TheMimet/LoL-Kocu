@@ -223,6 +223,15 @@ class OyuncuArama(unittest.TestCase):
                 lolkoc.api_topla(20, "yok#TR1")
         self.assertEqual(lolkoc.bilinenler(), {})
 
+    def test_mac_lp_yalniz_emin_olunca_yazar(self):
+        mac = lambda id, bitis, kazandi, kuyruk=420: {"id": id, "tarih": bitis - 1800, "dk": 30, "ben": {"kazandi": kazandi}, "mac": {"kuyruk": kuyruk}}
+        solo = [[1000, "GOLD", "IV", 90, 5, 5], [5000, "GOLD", "III", 10, 6, 5], [9000, "GOLD", "IV", 85, 6, 6],
+                [20000, "GOLD", "III", 25, 8, 6]]
+        maclar = [mac("a", 4900, True), mac("b", 8900, False), mac("esnek", 4800, True, 440),
+                  mac("c", 12000, True), mac("d", 16000, True)]
+        self.assertEqual(lolkoc.mac_lp(maclar, {"RANKED_SOLO_5x5": solo}), {"a": 20, "b": -25})
+        self.assertEqual(lolkoc.mac_lp([mac("a", 4900, False)], {"RANKED_SOLO_5x5": solo}), {})
+
 
 if __name__ == "__main__":
     unittest.main()

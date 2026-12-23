@@ -250,6 +250,19 @@ def lig_puani(kume, bolum, lp):
     return 2800 + lp if i >= 7 else i * 400 + {"IV": 0, "III": 1, "II": 2, "I": 3}[bolum] * 100 + lp
 
 
+def mac_lp(maclar, gecmis):
+    """{maç: LP değişimi}. Riot maç başına LP vermez: arada tek maç oynanmış iki lig kaydının farkıdır, emin olunamayan maç girmez."""
+    sonuc = {}
+    for kuyruk, sira in ((420, "RANKED_SOLO_5x5"), (440, "RANKED_FLEX_SR")):
+        for a, b in zip(gecmis.get(sira, []), gecmis.get(sira, [])[1:]):
+            if b[4] + b[5] - a[4] - a[5] != 1:
+                continue
+            aday = [r for r in maclar if r["mac"].get("kuyruk") == kuyruk and a[0] - 60 < r["tarih"] + r["dk"] * 60 <= b[0] + 60]
+            if len(aday) == 1 and aday[0]["ben"]["kazandi"] == (b[4] > a[4]):
+                sonuc[aday[0]["id"]] = lig_puani(*b[1:4]) - lig_puani(*a[1:4])
+    return sonuc
+
+
 def api_topla(adet, kimlik=None):
     """Oyuncunun (verilmezse program sahibinin) yeni maçlarını indirir: kaç tane indirdiği."""
     ayar = ayarlar()
