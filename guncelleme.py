@@ -11,7 +11,7 @@ import urllib.request
 
 import lolkoc
 
-SURUM = "2.1.0"
+SURUM = "2.2.0"
 SON = "https://api.github.com/repos/TheMimet/LoL-Kocu/releases/latest"
 ARALIK = 10 * 60
 HAZIR = {}  # {"surum", "dosya", "ozet"}: indirilmiş ve doğrulanmış yeni sürüm

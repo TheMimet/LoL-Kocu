@@ -293,10 +293,12 @@ class Istek(BaseHTTPRequestHandler):
                 self.yanit(502, {"hata": f"Canlı maç bilgisi alınamadı: {e}"})
         elif u.path == "/api/oneri":
             self.oneri({k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()})
+        elif u.path == "/api/meta":
+            self.oneri({k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}, meta_sayfasi=True)
         else:
             self.yanit(404, {"hata": "Yok"})
 
-    def oneri(self, q):
+    def oneri(self, q, meta_sayfasi=False):
         try:
             veri = oyun_verisi()
         except OSError as e:
@@ -305,6 +307,8 @@ class Istek(BaseHTTPRequestHandler):
         if rol not in oneri.HAVUZ or (rakip and rakip not in veri["sampiyon"]):
             return self.yanit(400, {"hata": "Bu rol ya da şampiyon tanınmıyor."})
         maclar = lolkoc.yukle(100, kimlik(q.get("oyuncu")))
+        if meta_sayfasi:
+            return self.yanit(200, oneri.guclular(rol, maclar, veri))
         self.yanit(200, {**oneri.oner(rol, rakip, maclar, veri, q.get("kapali", "").split(","), q.get("ben", ""),
                                       q.get("rakipler", "").split(","), q.get("takim", "").split(",")),
                          "hedef": hedef(maclar, rol), "gecmis": gecmis(maclar, rol, rakip, veri),

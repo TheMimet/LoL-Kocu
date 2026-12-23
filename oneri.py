@@ -245,3 +245,67 @@ def oner(rol, rakip, maclar, veri, kapali=(), ben="", rakipler=(), takim=()):
             "ipuclari": [m for e, m in IPUCU[rol].items() if e in etiketler],
             "takimda": len(rakipler), "istat": {k: istat[k] for k in ("yama", "mac", "tarih")},
             "secenekler": [k for i, k in enumerate(sirali) if i < 12 or k["ustun"] or k["mac"] > 1]}
+
+
+def guclular(rol, maclar, veri):
+    """Meta sayfası: roldeki şampiyonların üst lig oranları, oyuncunun havuzuna göre ban ve havuza ekleme önerileri"""
+    istat = meta.yukle()
+    lig, toplam = istat["roller"].get(rol, {}), max(1, istat["mac"])
+    ad = lambda k: veri["sampiyon"][k][0]
+    asil = {k.lower(): k for k in veri["sampiyon"]}  # Riot API "FiddleSticks", Data Dragon "Fiddlesticks" yazıyor
+    benim, karsi = {}, {}
+    for r in (r for r in maclar if r["ben"]["rol"] == rol):
+        for p, kayit in ((r["ben"], benim), (r["rakip"], karsi)):
+            if p and (k := asil.get(p["sampiyon"].lower())):
+                s = kayit.setdefault(k, [0, 0])
+                s[0] += 1
+                s[1] += r["ben"]["kazandi"]
+    lig = {k: m for k, m in lig.items() if k in veri["sampiyon"]}
+    guc = lambda k: ortala(lig[k]["n"], lig[k]["g"], 100) - .5
+    esles = lambda k, e: lig[k]["rakip"].get(e, (0, 0)) if k in lig else (0, 0)
+    yuzde = lambda n, g: f"%{100 * g / n:.0f}"
+    ana = {k: s[0] for k, s in sorted(benim.items(), key=lambda x: -x[1][0]) if s[0] >= 3}
+    pay = {k: n / sum(ana.values()) for k, n in ana.items()}
+
+    liste = []
+    for k, m in lig.items():
+        if m["n"] < 50:
+            continue
+        p, hata = m["g"] / m["n"], 1.96 * (.25 / m["n"]) ** .5  # %95 güven aralığı
+        iyi_zor = sorted(((e, n, g) for e, (n, g) in m["rakip"].items() if n >= 40 and e in veri["sampiyon"]), key=lambda x: -ortala(x[1], x[2], 50))
+        liste.append({"ad": ad(k), "anahtar": k, "n": m["n"], "oran": p, "hata": hata, "guc": (p - hata > .5) - (p + hata < .5), "pay": m["n"] / toplam,
+                      "iyi": [[e, ad(e), n, g] for e, n, g in iyi_zor if g * 2 > n][:3], "zor": [[e, ad(e), n, g] for e, n, g in iyi_zor[::-1] if g * 2 < n][:3],
+                      "benim": benim.get(k, [0, 0])})
+    liste.sort(key=lambda x: -guc(x["anahtar"]))
+
+    ban = []
+    for e in (e for e in lig if e not in ana):
+        havuz = sum(w * (.5 - ortala(*esles(k, e), 50)) for k, w in pay.items())
+        n, g = karsi.get(e, (0, 0))
+        tehdit = 2 * havuz + guc(e) + .5 * (.5 - ortala(n, g, 10))
+        neden = [f"{ad(k)} oynarken üst liglerde yalnızca {yuzde(en, eg)} kazandırıyor ({en} maç)" for k in pay for en, eg in [esles(k, e)] if en >= 40 and eg / en <= .48][:2]
+        if n >= 3 and g * 2 < n:
+            neden.append(f"Ona karşı {n} maçın {n - g} tanesini kaybettin")
+        if lig[e]["n"] >= 50 and guc(e) >= .01:
+            neden.append(f"Bu yamada {yuzde(lig[e]['n'], lig[e]['g'])} kazanıyor ({lig[e]['n']} maç)")
+        if tehdit > 0 and neden:
+            ban.append((tehdit * lig[e]["n"] / toplam, {"ad": ad(e), "anahtar": e, "pay": lig[e]["n"] / toplam, "neden": neden}))
+
+    ekle = []
+    zorlar = [e for e in lig if sum(w * (.5 - ortala(*esles(k, e), 50)) for k, w in pay.items()) >= .01]
+    sinif = Counter(t for k, n in ana.items() for t in veri["sampiyon"][k][1][:1] * n)
+    for k in (k for k in lig if ana and lig[k]["n"] >= 50 and benim.get(k, [0])[0] < 3 and guc(k) > -.01):
+        kapatir = [e for e in zorlar if esles(k, e)[0] >= 40 and esles(k, e)[1] * 2 > esles(k, e)[0]]
+        benzer = next((t for t in veri["sampiyon"][k][1][:1] if sinif[t]), None)
+        neden = []
+        if kapatir:
+            kapatir.sort(key=lambda e: -lig[e]["n"])
+            neden.append("Havuzunun zorlandığı " + ", ".join(map(ad, kapatir[:3])) + " karşısında kazanıyor")
+        if guc(k) >= .01:
+            neden.append(f"Bu yamada {yuzde(lig[k]['n'], lig[k]['g'])} kazanıyor ({lig[k]['n']} maç)")
+        if neden and benzer:
+            neden.append(f"{ad(next(c for c in ana if veri['sampiyon'][c][1][0] == benzer))} ile aynı sınıftan, tarzı tanıdık gelir")
+        if neden:
+            ekle.append((guc(k) + .01 * len(kapatir) + .015 * bool(benzer), {"ad": ad(k), "anahtar": k, "neden": neden}))
+    ilk = lambda x: [v for _, v in sorted(x, key=lambda y: -y[0])[:5]]
+    return {"istat": {k: istat[k] for k in ("yama", "mac", "tarih")}, "havuz": [ad(k) for k in ana], "liste": liste, "ban": ilk(ban), "ekle": ilk(ekle)}

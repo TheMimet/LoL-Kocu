@@ -41,6 +41,21 @@ class Meta(unittest.TestCase):
             self.assertEqual((len(s["istemci"][2]), len(s["anaRun"]), len(s["yanRun"]), len(s["parca"])), (9, 4, 2, 3))
         self.assertEqual([s["n"] for s in garen["sayfalar"]], [80, 23])
 
+    def test_meta_sayfasi(self):
+        r = lambda ben, rakip, g: {"ben": {"sampiyon": ben, "rol": "TOP", "kazandi": g}, "rakip": {"sampiyon": rakip}}
+        with mock.patch.object(meta, "yukle", return_value={"yama": "1.1", "mac": 103, "tarih": "2026-01-01", "roller": self.roller}):
+            v = oneri.guclular("TOP", [r("Darius", "Garen", False)] * 4, self.veri)
+            bos = oneri.guclular("TOP", [], self.veri)
+        garen, darius = v["liste"]
+        self.assertEqual((garen["anahtar"], garen["guc"], garen["iyi"][0][0], garen["benim"]), ("Garen", 1, "Darius", [0, 0]))
+        self.assertEqual((darius["guc"], darius["zor"][0][0], darius["benim"]), (-1, "Garen", [4, 0]))
+        self.assertEqual([b["anahtar"] for b in v["ban"]], ["Garen"])   # kendi oynadığı Darius'u banlatmaz
+        neden = " ".join(v["ban"][0]["neden"])
+        for x in ("yalnızca %39 kazandırıyor (103 maç)", "4 maçın 4 tanesini kaybettin", "%61 kazanıyor"):
+            self.assertIn(x, neden)
+        self.assertEqual([e["anahtar"] for e in v["ekle"]], ["Garen"])
+        self.assertEqual((bos["havuz"], bos["ekle"]), ([], []))
+
     def test_depodan_yalniz_yenisi_alinir(self):
         import io, json, tempfile
         from pathlib import Path
