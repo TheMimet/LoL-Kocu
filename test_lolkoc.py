@@ -97,6 +97,22 @@ class MacNotu(unittest.TestCase):
         self.assertEqual((mac["alisveris"], mac["yetenek"]), ({"1": [[0, 1054], [6, 3111]]}, {"1": "QER"}))
 
 
+class Donum(unittest.TestCase):
+    def test_en_buyuk_degisim_ve_olanlar(self):
+        # pid 1-5 mavi, 6-10 kırmızı; 10-13. dakikada kırmızı 3000 altın kazanır
+        kareler = [{str(p): [1000 + (600 if p > 5 and i >= 12 else 0), 0, 0] for p in range(1, 11)} for i in range(20)]
+        olay = lambda dk, tur, **k: {"timestamp": dk * 60000, "type": tur, **k}
+        mac = {"oyuncular": [{"pid": p, "takim": 100 if p <= 5 else 200} for p in range(1, 11)], "kareler": kareler,
+               "olaylar": [olay(11, "CHAMPION_KILL", victimId=1), olay(11, "ELITE_MONSTER_KILL", killerTeamId=200, monsterType="DRAGON"),
+                           olay(11.5, "BUILDING_KILL", teamId=100, buildingType="TOWER_BUILDING"), olay(3, "CHAMPION_KILL", victimId=7)]}
+        d, = lolkoc.donum(mac, 100)
+        self.assertEqual((d["altin"], d["olum"], d["kesim"], d["biz"], d["rakip"]), (-3000, [1], 0, [], ["ejder", "kule"]))
+        self.assertTrue(d["dk"] <= 11 < d["son"])
+        d, = lolkoc.donum(mac, 200)
+        self.assertEqual((d["altin"], d["kesim"], d["biz"]), (3000, 1, ["ejder", "kule"]))
+        self.assertEqual(lolkoc.donum({**mac, "kareler": kareler[:2]}, 100), [])
+
+
 class Oncelik(unittest.TestCase):
     def test_sik_ama_etkisiz_hata_one_cikmaz(self):
         k = lambda kazandi, *hata: {"ben": {"kazandi": kazandi}, "hata": dict.fromkeys(hata, "")}

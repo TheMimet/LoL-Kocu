@@ -44,6 +44,8 @@ main{overflow:auto}.ic{max-width:1280px;margin:auto;padding:26px}
 textarea{font:inherit;color:inherit;background:var(--kart2);border:0;border-radius:8px;padding:12px;width:100%;min-height:96px;resize:vertical;display:block}
 .cift{display:grid;grid-template-columns:1fr 64px 1fr;gap:10px;align-items:stretch;margin-bottom:9px}.cift .orta{align-self:center;display:grid;justify-items:center;gap:4px;text-align:center}.cift .orta img{width:26px;height:26px;background:none}.ck{position:relative;overflow:hidden;display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;gap:13px;align-items:center;background:linear-gradient(90deg,var(--gzemin),var(--kart) 75%);border-radius:12px;padding:13px 16px}.ck.r{background:linear-gradient(270deg,var(--mzemin),var(--kart) 75%)}.ck.ben{outline:2px solid var(--altin);outline-offset:-2px}.ck>img{width:60px;height:60px;border-radius:11px}.ck .dort{display:grid;grid-template-columns:26px 26px;gap:3px}.ck .dort img{width:26px;height:26px;border-radius:6px}.ck .ad{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ck .etiket{grid-column:1/-1;justify-content:flex-start}.ck .kume{display:flex;gap:9px;align-items:center;justify-content:flex-end}.ck .kume img{width:34px;height:34px;background:none}
 .rk{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:4px 30px}
+.donum{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}.donum>div{background:var(--kart2);border-radius:12px;padding:16px;display:grid;gap:6px;align-content:start;border-top:4px solid var(--mavi)}.donum>.m{border-color:var(--kirmizi)}.donum p{font-size:14px}.donum .sen{font-weight:700}
+.karsi>button{display:grid;justify-items:center;gap:3px;background:none;align-content:start;padding:10px 6px}.karsi>button[aria-expanded=true]{background:var(--kart2)}.karsiKart{margin-top:16px}.karsiKart .secenek{margin:0;background:var(--kart2)}
 .karsi{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:14px}.karsi>div{display:grid;justify-items:center;text-align:center;gap:3px;align-content:start}.karsi img{width:64px;height:64px;border-radius:12px;margin-bottom:5px}.karsi .sec{justify-content:center}.karsi button{padding:6px 10px;font-size:13px}
 .sec{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:6px}
 .oturum{display:flex;gap:4px 14px;align-items:baseline;flex-wrap:wrap;margin:26px 0 12px}.oturum:first-child{margin-top:0}.oturum h3{font-size:20px}
@@ -200,6 +202,9 @@ function onceki(v){const yol=O.rol+'/'+v.rakipAnahtar,rol=O.rol,rakip=v.rakipAna
   return h('div',{class:'onceki',style:oyuncu?'grid-template-columns:1fr':null},h('section',{class:'kart'},h('h2',{},'Önceki karşılaşmaların'),g.length?[h('p',{class:'soluk',style:'margin-bottom:8px'},`${g.length} maç, ${k} galibiyet`),g.slice(0,5).map(x=>h('button',{class:'sat',onclick:()=>{rol_sifirla();git('mac/'+x.id)}},h('b',{class:x.kazandi?'g':'m'},x.kazandi?'Galibiyet':'Mağlubiyet'),h('span',{},`${x.sampiyon}, ${x.kda.join('/')}`),h('span',{class:'soluk kucuk'},x.fark15==null?gun(x.tarih):`15. dk ${fark(x.fark15)}`)))]:h('p',{class:'soluk'},'Bu rolde bu rakibe karşı kayıtlı maçın yok.')),
     oyuncu?null:h('section',{class:'kart'},h('h2',{},'Notun'),y,h('div',{style:'margin-top:6px;min-height:20px'},durum)))}
 function rol_sifirla(){if(rol){rol='';yukle()}}
+function donumler(m){const liste=(o,s)=>[o,s.length?topla(s):null].filter(Boolean).join(', ');
+  return h('section',{class:'kart'},h('h2',{},'Maçın döndüğü anlar'),h('p',{class:'soluk kucuk',style:'margin-bottom:14px'},'İki takım arasındaki altın farkının en çok değiştiği anlar.'),h('div',{class:'donum'},m.donum.map(d=>{const iyi=d.altin>0,sonra=d.once+d.altin,b=liste(d.kesim?`${d.kesim} öldürme`:null,d.biz),r=liste(d.olum?`${d.olum} öldürme`:null,d.rakip);
+    return h('div',{class:iyi?'g':'m'},h('b',{class:'sayi'},`${d.dk}–${d.son}. dk`),h('h3',{},`${Math.abs(d.altin).toLocaleString('tr-TR')} altın ${iyi?'kazandınız':'kaybettiniz'}`),h('p',{class:'soluk kucuk'},`Takım farkı ${fark(d.once)} → ${fark(sonra)}`),h('p',{},'Siz: '+(b||'önemli bir kazanç yok')),h('p',{},'Rakip: '+(r||'önemli bir kazanç yok')),d.sen?h('p',{class:'sen'},d.sen>1?`Bu sırada ${d.sen} kez öldün.`:'Bu sırada sen de öldün.'):null)})))}
 function takimKiyas(m){const b=m.kisiler.find(k=>k.ben).takim,A=m.takimlar[b],B=m.takimlar[300-b];return h('section',{class:'kart'},h('h2',{},'Takım karşılaştırması'),h('div',{class:'tk'},h('div',{class:'soluk kucuk'},'Senin takımın',h('i'),h('i'),h('i'),'Rakip'),[['oldurme','Öldürme'],['altin','Altın'],['hasar','Hasar'],['kule','Kule'],['ejder','Ejder'],['baron','Baron']].map(([k,a])=>{const t=Math.max(A[k],B[k])||1;return h('div',{},h('div',{class:'sayi'},A[k].toLocaleString('tr-TR')),cubuk(A[k]/t),h('span',{class:'soluk'},a),cubuk(B[k]/t,'k'),h('div',{class:'sayi'},B[k].toLocaleString('tr-TR')))})))}
 const yetenek=y=>h('div',{class:'yet'},[...'QWER'].map(t=>h('div',{class:t},h('b',{},t),Array.from({length:18},(_,i)=>h('i',{class:y[i]===t?'v':''},y[i]===t?i+1:'')))));
 function sampiyonSayfa(k){const M=D.maclar.filter(m=>m.anahtar===k),n=M.length;if(!n)return havuz();
@@ -236,6 +241,7 @@ function mac(m){
   const c=[h('div',{},h('button',{onclick:()=>git('maclar')},'Maçlara dön'))];
   if(m.fark)c.push(h('section',{class:'kart'},h('h2',{},'Rakibine göre altın farkın'),h('p',{class:'soluk'},'Sıfırın altı geride olduğun anlar. Kırmızı noktalar ölümlerin.'),grafik(m)));
   c.push(h('section',{class:'kart'},h('h2',{},'Oyuncular'),kisiler(m)));
+  if(m.donum.length)c.splice(1,0,donumler(m));
   if(m.takimlar)c.push(takimKiyas(m));
   if(m.alisveris.length||m.yetenek)c.push(h('section',{class:'kart yigin'},m.alisveris.length?h('div',{},h('h2',{},'Eşya sıran'),h('div',{class:'akis'},m.alisveris.map(([dk,n,ad])=>h('div',{},esyaResim([n,ad]),h('span',{class:'soluk kucuk'},Math.floor(dk)+'. dk'))))):null,m.yetenek?h('div',{},h('h2',{},'Yetenek sıran'),yetenek(m.yetenek)):null));
   if(m.rozet.length)c.push(h('section',{class:'kart'},h('h2',{},'İyi yaptıkların'),h('div',{class:'etiket',style:'justify-content:flex-start'},m.rozet.map(x=>h('span',{class:'rz'},x)))));
@@ -284,11 +290,17 @@ async function once(){
     const gir=h('input',{id:'rakip','aria-label':'Rakip şampiyon ara',placeholder:'Rakip şampiyonu ara',autocomplete:'off',oninput:e=>doldur(e.target.value.trim()),onkeydown:e=>{const x=e.target.value.trim(),u=x&&uyan(x);if(e.key==='Enter'&&u.length)rakipSec(u[0][0])}});
     ic.append(h('div',{class:'yigin',style:'margin-bottom:28px'},h('div',{},h('h1',{},'Karşında kim var?'),h('p',{class:'soluk'},'Rolünü ve rakibini seç.'+(alt?' Koridorda iki rakibin var, ikisine de sırayla bakabilirsin.':' Henüz seçmediyse aşağıdaki güvenli seçeneklere bak.'))),
       h('div',{class:'kart'},h('div',{class:'ara'},rolSec,gir),iz)));gir.value=yazilan;setTimeout(()=>gir.focus())}
-  if(v.karsi?.length)ic.append(h('section',{class:'kart',style:'margin-bottom:20px'},h('h2',{style:'margin-bottom:4px'},v.rakip+' karşısında iyi seçimler'),h('p',{class:'soluk kucuk',style:'margin-bottom:14px'},'Genel oyun bilgisi, kazanma oranı istatistiği değil. Bu rolde oynadıkların önde.'),h('div',{class:'karsi'},v.karsi.map(x=>h('div',{},yuz(x.anahtar,x.ad),h('b',{},x.ad),h('span',{class:'soluk kucuk'},x.mac?`${x.mac} maç, ${yuzde(x.galibiyet,x.mac)}`:'Hiç oynamadın'),S?.secebilir&&!oyuncu?secDugme(x):null)))));
+  if(v.karsi?.length)ic.append(h('section',{class:'kart',style:'margin-bottom:20px'},h('h2',{style:'margin-bottom:4px'},v.rakip+' karşısında iyi seçimler'),h('p',{class:'soluk kucuk',style:'margin-bottom:14px'},'Genel oyun bilgisi, kazanma oranı istatistiği değil. Bu rolde oynadıkların önde. Rünleri için şampiyona tıkla.'),karsilar(v)));
   if(v.rakip)ic.append(onceki(v));
-  ic.append(h('h2',{},v.rakip?'Hazır rünlü seçeneklerin':'Rakip belli değilken güvenli seçenekler'),S&&O.kapali?h('p',{class:'soluk kucuk',style:'margin:-6px 0 12px'},'Yasaklanan, alınan ve sende olmayan şampiyonlar çıkarıldı.'):'',...v.secenekler.map(x=>secenek(x,v)),
+  ic.append(h('h2',{},v.rakip?'Senin seçeneklerin':'Rakip belli değilken güvenli seçenekler'),S&&O.kapali?h('p',{class:'soluk kucuk',style:'margin:-6px 0 12px'},'Yasaklanan, alınan ve sende olmayan şampiyonlar çıkarıldı.'):'',...v.secenekler.map(x=>secenek(x,v)),
     h('p',{class:'soluk kucuk'},`Rünler ${v.yama} yamasıyla doğrulandı. Öneriler genel oyun bilgisine ve kendi maçlarına dayanır, kazanma oranı istatistiği değildir.`));
   $('ana').replaceChildren(...c)}
+let acikKarsi='';
+function karsilar(v){const alt=h('div',{class:'karsiKart'}),iz=h('div',{class:'karsi'});
+  const goster=k=>{acikKarsi=k;const x=v.karsi.find(x=>x.anahtar===k);alt.replaceChildren(...(x?[secenek(x,v)]:[]));alt.hidden=!x;
+    for(const b of iz.children)b.setAttribute('aria-expanded',b.dataset.k===k)};
+  iz.append(...v.karsi.map(x=>h('button',{'data-k':x.anahtar,onclick:()=>goster(acikKarsi===x.anahtar?'':x.anahtar)},yuz(x.anahtar,x.ad),h('b',{},x.ad),h('span',{class:'soluk kucuk'},x.mac?`${x.mac} maç, ${yuzde(x.galibiyet,x.mac)}`:'Hiç oynamadın'))));
+  goster(acikKarsi);return h('div',{},iz,alt)}
 function secenek(x,v){
   const kutu=h('div',{class:'run'});
   const goster=i=>{const r=x.sayfalar[i];kutu.replaceChildren(sekme(x.sayfalar.map((p,j)=>[j,p.ad]),i,goster),h('p',{class:'soluk kucuk'},r.zaman+(i===0&&v.rakip?'. Bu rakibe önce bunu düşün.':'')),
@@ -296,7 +308,7 @@ function secenek(x,v){
       h('section',{},h('div',{class:'yan soluk'},runResim(r.yan),r.yan[0]),r.yanRun.map(y=>h('div',{},runResim(y),y[0])),r.parca.map(y=>h('div',{class:'parca'},runResim(y),y[0])))),aktarDugme(r))};
   if(x.sayfalar.length)goster(0);else kutu.append(h('p',{},'Kayıtlı rün sayfaları güncel yamada geçerli değil.'));
   return h('article',{class:'secenek'},poster(x.anahtar,'loading'),h('div',{class:'bilgi'},h('div',{},h('h3',{},x.ad),h('p',{class:'soluk kucuk'},(x.mac?`Bu rolde ${x.mac} maç, ${yuzde(x.galibiyet,x.mac)} galibiyet`:'Bu rolde kayıtlı maçın yok')+(x.karsiMac?`. ${v.rakip} karşısında ${x.karsiMac} maç, ${x.karsiGalibiyet} galibiyet`:''))),
-    x.iyi.map(y=>h('div',{class:'arti'},y)),x.kotu.map(y=>h('div',{class:'eksi'},y)),h('p',{},x.plan),S?.secebilir&&!oyuncu?secDugme(x):null),kutu)}
+    x.iyi.map(y=>h('div',{class:'arti'},y)),x.kotu.map(y=>h('div',{class:'eksi'},y)),x.plan?h('p',{},x.plan):h('p',{class:'soluk'},'Bu şampiyon için oynanış notum yok; rün sayfası genel.'),S?.secebilir&&!oyuncu?secDugme(x):null),kutu)}
 function secDugme(x){const m=h('span',{class:'soluk kucuk',role:'status'}),secili=S.ben===x.anahtar,b=h('button',{class:secili?'':'ana',disabled:secili?'':null,onclick:async()=>{b.disabled=true;m.textContent='Gönderiliyor…';
   try{await api('/api/sec',{sampiyon:x.anahtar});m.textContent='İstemcide seçili. Kilitlemek sende.'}catch(e){m.textContent=e.message;b.disabled=false}}},secili?'İstemcide seçili':'İstemcide seç');if(secili)m.textContent='Kilitlemek sende.';return h('div',{class:'sec'},b,m)}
 function aktarDugme(r){const m=h('span',{class:'soluk kucuk',role:'status'}),b=h('button',{class:'ana',onclick:async()=>{b.disabled=true;m.textContent='Aktarılıyor…';

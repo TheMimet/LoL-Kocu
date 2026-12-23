@@ -673,3 +673,42 @@ Zilean:Blitzcrank Pyke Nautilus Xerath Brand
 Zyra:Pyke Blitzcrank Nautilus Leona Soraka
 """,
 }.items()}
+
+# Havuzda ayrıntılı sayfası olmayan şampiyonlar için genel rün sayfaları (HAVUZ ile aynı biçim)
+KALIP = {
+    "fetih": ("Uzun dövüş", "Genel sayfa: uzun takaslara giren dövüşçüler için", "Precision", "Conqueror Triumph LegendAlacrity LastStand", "Resolve", "{K} Overgrowth"),
+    "buyufetih": ("Uzun dövüş", "Genel sayfa: dövüşün içinde kalan büyücüler için", "Precision", "Conqueror PresenceOfMind LegendHaste LastStand", "Resolve", "{K} Overgrowth"),
+    "kavrama": ("Kısa takas", "Genel sayfa: dayanıklı koridor şampiyonları için", "Resolve", "GraspOfTheUndying ShieldBash {K} Overgrowth", "Precision", "Triumph LegendAlacrity"),
+    "artci": ("Dövüş başlatan", "Genel sayfa: kontrolle dövüş başlatanlar için", "Resolve", "Aftershock FontOfLife {K} Unflinching", "Inspiration", "BiscuitDelivery CosmicInsight"),
+    "muhafiz": ("Koruyan", "Genel sayfa: takım arkadaşını koruyanlar için", "Resolve", "Guardian FontOfLife {K} Revitalize", "Inspiration", "BiscuitDelivery CosmicInsight"),
+    "suikast": ("Patlama", "Genel sayfa: fiziksel hasarlı suikastçılar için", "Domination", "Electrocute SuddenImpact GrislyMementos TreasureHunter", "Precision", "Triumph CoupDeGrace"),
+    "buyusuikast": ("Patlama", "Genel sayfa: büyü hasarlı suikastçılar için", "Domination", "Electrocute SuddenImpact GrislyMementos TreasureHunter", "Sorcery", "Transcendence Scorch"),
+    "hasat": ("Toplayan", "Genel sayfa: düşük canlıyı bitirenler için", "Domination", "DarkHarvest SuddenImpact GrislyMementos TreasureHunter", "Sorcery", "AbsoluteFocus GatheringStorm"),
+    "bicak": ("Hızlı başlangıç", "Genel sayfa: ilk vuruşlarıyla kazananlar için", "Domination", "HailOfBlades SuddenImpact GrislyMementos TreasureHunter", "Precision", "Triumph LegendAlacrity"),
+    "yildiz": ("Uzaktan yıpratma", "Genel sayfa: uzun menzilli büyücüler için", "Sorcery", "ArcaneComet ManaflowBand Transcendence Scorch", "Inspiration", "BiscuitDelivery CosmicInsight"),
+    "peri": ("Sık yıpratma", "Genel sayfa: sık vuran ve kalkan verenler için", "Sorcery", "SummonAery ManaflowBand Transcendence Scorch", "Inspiration", "BiscuitDelivery CosmicInsight"),
+    "faz": ("Gir ve çık", "Genel sayfa: hızla mesafe ayarlayanlar için", "Sorcery", "PhaseRush ManaflowBand Celerity GatheringStorm", "Resolve", "{K} Overgrowth"),
+    "israr": ("Kısa takas", "Genel sayfa: üç hızlı vuruş yapanlar için", "Precision", "PressTheAttack Triumph LegendAlacrity CoupDeGrace", "Resolve", "{K} Overgrowth"),
+    "tempo": ("Sürekli vuruş", "Genel sayfa: saldırı hızına oynayanlar için", "Precision", "LethalTempo Triumph LegendAlacrity CutDown", "Resolve", "{K} Overgrowth"),
+    "adim": ("Güvenli koridor", "Genel sayfa: koridorda ayakta kalmak isteyen nişancılar için", "Precision", "FleetFootwork PresenceOfMind LegendBloodline CoupDeGrace", "Sorcery", "AbsoluteFocus GatheringStorm"),
+    "ilk": ("Altın toplama", "Genel sayfa: uzaktan ilk vuruşu yapanlar için", "Inspiration", "FirstStrike MagicalFootwear BiscuitDelivery CosmicInsight", "Sorcery", "ManaflowBand Transcendence"),
+}
+KALIP_SAMPIYON = {s: k for k, liste in {
+    "fetih": "Aatrox Ambessa Belveth Briar Darius Fiora Garen Hecarim Irelia Jax JarvanIV Kled LeeSin Locke MasterYi MonkeyKing Mordekaiser Naafiri Nilah Olaf Pantheon Renekton Riven Sett Tryndamere Udyr Vi Viego Volibear XinZhao Yorick Zaahen",
+    "buyufetih": "Cassiopeia Gwen Lillia Rumble Ryze Singed Swain Sylas Azir",
+    "kavrama": "Camille Chogath DrMundo Gangplank Gnar Illaoi KSante Nasus Ornn Poppy Shen Sion TahmKench Trundle Urgot",
+    "artci": "Alistar Amumu Galio Leona Malphite Maokai Nautilus Nunu Rammus Rell Sejuani Skarner Zac",
+    "muhafiz": "Braum Rakan Renata Taric Thresh",
+    "suikast": "Khazix Qiyana RekSai Talon Zed",
+    "buyusuikast": "Ahri Akali Annie Aurora Diana Ekko Elise Evelynn Fizz Gragas Kassadin Katarina Leblanc Neeko Taliyah TwistedFate Zoe",
+    "hasat": "Fiddlesticks Karthus Nidalee Shaco Shyvana",
+    "bicak": "Pyke Rengar Tristana",
+    "yildiz": "Anivia AurelionSol Bard Blitzcrank Brand Heimerdinger Hwei Lissandra Lux Malzahar Mel Morgana Orianna Seraphine Syndra Veigar Velkoz Vex Viktor Xerath Ziggs Zilean Zyra",
+    "peri": "Ivern Janna Karma Lulu Milio Nami Sona Soraka Teemo Yuumi",
+    "faz": "Vladimir",
+    "israr": "Akshan Draven Kaisa Kalista Lucian MissFortune Quinn Samira Senna Vayne",
+    "tempo": "Aphelios Ashe Jinx Kayle KogMaw Kindred Nocturne Twitch Varus Warwick Yasuo Yone Yunara Zeri Xayah",
+    "adim": "Caitlyn Corki Graves Jhin Sivir",
+    "ilk": "Ezreal Jayce Kayn Kennen Smolder",
+}.items() for s in liste.split()}
+KALIP_SINIF = {"Fighter": "fetih", "Tank": "artci", "Mage": "yildiz", "Assassin": "suikast", "Marksman": "israr", "Support": "peri"}  # yeni çıkan şampiyonlar

@@ -93,6 +93,7 @@ def durum(rol="", kimlik=""):
             "yetenek": m.get("yetenek", {}).get(ben_no, ""),
             "alisveris": [[dk, e, esya.get(str(e), "")] for dk, e in m.get("alisveris", {}).get(ben_no, []) if e not in SARF],
             "takimlar": lolkoc.takim_ozeti(m) if m["kaynak"] == "api" else None,
+            "donum": [{**d, "sen": d["olum"].count(b["pid"]), "olum": len(d["olum"])} for d in lolkoc.donum(m, b["takim"])] if m["kaynak"] == "api" else [],
             "kontrol": b["kontrol"], "fark": fark, "olumler": r["olumler"], "rakipOlum": rakip_olum.get(r["id"]),
             "hatalar": [[lolkoc.COZUM[k][0], v, lolkoc.COZUM[k][1]] for k, v in
                         sorted(r["hata"].items(), key=lambda x: -etki.get(x[0], (0,))[0])]})  # maça en çok mal olan önce

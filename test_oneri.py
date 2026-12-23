@@ -3,7 +3,7 @@ import unittest
 
 import lolkoc
 import oneri
-from bilgi import ETIKET, HAVUZ, IPUCU, KARSI, RAKIP
+from bilgi import ETIKET, HAVUZ, IPUCU, KALIP, KALIP_SAMPIYON, KARSI, RAKIP
 
 
 class BilgiTabani(unittest.TestCase):
@@ -36,6 +36,22 @@ class BilgiTabani(unittest.TestCase):
                 self.assertLessEqual(set(etiket.split()), set(ETIKET), ad)
             for b in HAVUZ[rol].values():
                 self.assertLessEqual({*b["iyi"], *b["kotu"], *IPUCU[rol]}, set(ETIKET))
+
+    def test_her_sampiyonun_gecerli_run_sayfasi_var(self):
+        self.assertEqual(set(self.veri["sampiyon"]) - set(KALIP_SAMPIYON), set())
+        for s in KALIP.values():
+            for etiket in ([], ["menzil"]):
+                self.assertTrue(oneri.sayfa_coz(s, etiket, self.veri), s[0])
+
+    def test_havuz_disi_oynadigi_sampiyon_onerilir(self):
+        mac = {"ben": {"rol": "JUNGLE", "sampiyon": "Lillia", "kazandi": True}, "rakip": None, "hata": {}}
+        adlar = lambda n, **k: [x["anahtar"] for x in oneri.oner("JUNGLE", "", [mac] * n, self.veri, **k)["secenekler"]]
+        self.assertIn("Lillia", adlar(8))
+        self.assertNotIn("Lillia", adlar(1))
+        self.assertNotIn("Lillia", adlar(8, kapali=["Lillia"]))
+        self.assertEqual(adlar(0, ben="Zyra")[0], "Zyra")  # seçtiği şampiyon havuzda olmasa da en üstte
+        for x in oneri.oner("TOP", "Kennen", [], self.veri)["karsi"]:
+            self.assertTrue(x["sayfalar"], x["ad"])
 
     def test_karsi_secimler(self):
         for rol in RAKIP:

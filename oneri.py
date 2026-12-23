@@ -2,9 +2,10 @@
 import itertools
 import json
 import urllib.request
+from collections import Counter
 
 import lolkoc
-from bilgi import ETIKET, GUVENLI, HAVUZ, IPUCU, KARSI, RAKIP
+from bilgi import ETIKET, GUVENLI, HAVUZ, IPUCU, KALIP, KALIP_SAMPIYON, KALIP_SINIF, KARSI, RAKIP
 
 DDRAGON = "https://ddragon.leagueoflegends.com"
 RIOT_ETIKET = {"Tank": ["tank"], "Mage": ["buyu", "menzil"], "Marksman": ["menzil", "atak", "fiziksel"],
@@ -106,29 +107,35 @@ def oner(rol, rakip, maclar, veri, kapali=(), ben=""):
         etiketler = list(dict.fromkeys(e for t in veri["sampiyon"][rakip][1] for e in RIOT_ETIKET.get(t, [])))
     ayni = lambda a, b: a.lower() == b.lower()  # Riot API "FiddleSticks", Data Dragon "Fiddlesticks" yazıyor
     rol_mac = [r for r in maclar if r["ben"]["rol"] == rol]
-    sonuc = []
-    for ad, b in HAVUZ[rol].items():
-        if ad in kapali or (rakip and ayni(ad, rakip)):
-            continue
+    ustun = KARSI[rol].get(rakip, [])
+
+    def kart(ad):
+        b = HAVUZ[rol].get(ad) or {"iyi": {}, "kotu": {}, "plan": "", "sayfa": [KALIP[KALIP_SAMPIYON.get(ad) or KALIP_SINIF[veri["sampiyon"][ad][1][0]]]]}
         benim = [r for r in rol_mac if ayni(r["ben"]["sampiyon"], ad)]
         karsi = [r for r in benim if rakip and r["rakip"] and ayni(r["rakip"]["sampiyon"], rakip)]
         iyi = [m for e, m in b["iyi"].items() if e in etiketler]
         kotu = [m for e, m in b["kotu"].items() if e in etiketler]
-        # Tecrübe en fazla bir eşleşme etiketi kadar etkiler; bilinmeyen rakipte güvenli seçimler öne geçer
-        puan = len(iyi) - len(kotu) + min(len(benim), 5) / 5 + (not rakip and ad in GUVENLI) + 100 * (ad == ben)
+        if ad in ustun:
+            iyi.insert(0, f"{veri['sampiyon'][rakip][0]} karşısında genelde iyi bir seçim")
+        if rakip in KARSI[rol].get(ad, []):
+            kotu.insert(0, f"{veri['sampiyon'][rakip][0]} sana karşı genelde rahat oynar")
+        # Tecrübe en fazla iki eşleşme etiketi kadar etkiler; bilinmeyen rakipte güvenli seçimler öne geçer
+        puan = len(iyi) - len(kotu) + min(len(benim), 10) / 5 + (not rakip and ad in GUVENLI) + 100 * (ad == ben)
         sayfalar = [s for s in (sayfa_coz(s, etiketler, veri, ad) for s in b["sayfa"]) if s]
         if rakip and not ZOR & set(etiketler):
             sayfalar.reverse()
-        sonuc.append((puan, {
+        return puan, {
             "ad": veri["sampiyon"][ad][0], "anahtar": ad, "iyi": iyi, "kotu": kotu, "plan": b["plan"], "sayfalar": sayfalar,
             "mac": len(benim), "galibiyet": sum(r["ben"]["kazandi"] for r in benim),
-            "karsiMac": len(karsi), "karsiGalibiyet": sum(r["ben"]["kazandi"] for r in karsi)}))
-    sonuc.sort(key=lambda x: -x[0])
-    adet = lambda ad: [len(m := [r for r in rol_mac if ayni(r["ben"]["sampiyon"], ad)]), sum(r["ben"]["kazandi"] for r in m)]
-    karsi_secim = [{"anahtar": k, "ad": veri["sampiyon"][k][0], "mac": (a := adet(k))[0], "galibiyet": a[1]}
-                   for k in KARSI[rol].get(rakip, []) if k not in kapali and k in veri["sampiyon"]]
-    karsi_secim.sort(key=lambda x: -x["mac"])  # oynadıkların önce
+            "karsiMac": len(karsi), "karsiGalibiyet": sum(r["ben"]["kazandi"] for r in karsi)}
+
+    # Hazır havuza oyuncunun bu rolde en az iki kez oynadığı ve şu an seçtiği şampiyonlar eklenir
+    oynanan = Counter(r["ben"]["sampiyon"].lower() for r in rol_mac)
+    adaylar = [ad for ad in veri["sampiyon"] if ad in HAVUZ[rol] or oynanan[ad.lower()] >= 2 or ad == ben]
+    uygun = lambda ad: ad in veri["sampiyon"] and ad not in kapali and not (rakip and ayni(ad, rakip))
+    sirala = lambda adlar: [k for _, k in sorted(map(kart, filter(uygun, adlar)), key=lambda x: -x[0])]
+    karsi_secim = sorted((kart(k)[1] for k in ustun if uygun(k)), key=lambda x: -x["mac"])  # oynadıkların önce
     return {"yama": veri["yama"], "rakip": veri["sampiyon"][rakip][0] if rakip else None, "bilinen": bool(kayit),
             "etiketler": [ETIKET[e] for e in etiketler], "uyari": uyari,
             "ipuclari": [m for e, m in IPUCU[rol].items() if e in etiketler],
-            "karsi": karsi_secim, "secenekler": [s for _, s in sonuc[:3]]}
+            "karsi": karsi_secim, "secenekler": sirala(adaylar)[:3]}
