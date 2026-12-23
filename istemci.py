@@ -102,6 +102,7 @@ def secim():
     return {"rol": ben.get("assignedPosition", "").upper(), "ben": ben.get("championId", 0) or ben.get("championPickIntent", 0),
             "secebilir": _sira(s) is not None,
             "rakipler": [o["championId"] for o in s["theirTeam"] if o.get("championId", 0) > 0],
+            "takim": [o["championId"] for o in s["myTeam"] if o is not ben and o.get("championId", 0) > 0],
             "kapali": _kapali(s), "sende": sende}
 
 

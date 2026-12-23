@@ -81,7 +81,7 @@ class SunucuTesti(unittest.TestCase):
         s = {"rol": "TOP", "ben": 54, "rakipler": [98], "kapali": [106, 999999], "sende": []}
         with mock.patch.object(uygulama.istemci, "secim", return_value=s):
             self.assertEqual(self.iste("GET", "/api/secim")[1],
-                             {"rol": "TOP", "ben": "Malphite", "rakipler": ["Shen"], "rakip": "Shen", "kapali": ["Volibear"], "secebilir": False})
+                             {"rol": "TOP", "ben": "Malphite", "rakipler": ["Shen"], "rakip": "Shen", "kapali": ["Volibear"], "secebilir": False, "takim": []})
         with mock.patch.object(uygulama.istemci, "secim", return_value={**s, "sende": [54, 106]}):  # Shen (98) onda yok
             self.assertEqual(self.iste("GET", "/api/secim")[1]["kapali"], ["Shen", "Volibear"])
         v = self.iste("GET", "/api/oneri?rol=TOP&rakip=Shen&kapali=Volibear&ben=Teemo")[1]
@@ -91,7 +91,7 @@ class SunucuTesti(unittest.TestCase):
 
     def test_oneri_ucu(self):
         kod, v = self.iste("GET", "/api/oneri?rol=TOP&rakip=Shen")
-        self.assertEqual((kod, len(v["secenekler"])), (200, 3))
+        self.assertEqual((kod, len(v["secenekler"]) > 3), (200, True))
         self.assertNotIn("Shen", [s["ad"] for s in v["secenekler"]])
         self.assertEqual(self.iste("GET", "/api/oneri?rol=TOP&rakip=Yok")[0], 400)
         self.assertEqual(self.iste("GET", "/api/oneri?rol=YOK")[0], 400)

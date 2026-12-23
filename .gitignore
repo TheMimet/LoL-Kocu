@@ -18,3 +18,4 @@ davet-kodlari.txt
 *.tmp
 *.yeni
 .wrangler/
+meta_ham.jsonl

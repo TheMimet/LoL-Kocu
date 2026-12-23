@@ -223,6 +223,25 @@ class OyuncuArama(unittest.TestCase):
                 lolkoc.api_topla(20, "yok#TR1")
         self.assertEqual(lolkoc.bilinenler(), {})
 
+    def test_inceleme_kanitlari(self):
+        h = lambda pid, slot, x, **k: {"participantId": pid, "name": f"S{pid - 1}", "spellSlot": slot, "basic": False, "type": "OTHER",
+                                       "physicalDamage": x, "magicDamage": 0, "trueDamage": 0, **k}
+        teke_tek = {**kesim(300, 1, 6), "victimDamageReceived": [h(6, 0, 900), h(6, 64, 300, basic=True), h(6, 0, 500, type="MINION")],
+                    "victimDamageDealt": [h(1, 0, 100)]}
+        ejder = {"type": "ELITE_MONSTER_KILL", "timestamp": 1200 * 1000, "monsterType": "DRAGON", "killerTeamId": 200, "position": {"x": 9800, "y": 4400}}
+        mac = mac_kur([teke_tek, ejder])
+        mac["yerler"] = [{str(p): [1500, 12000, 1500] if p == 1 else [9500, 4500, 0] for p in range(1, 11)} for _ in range(31)]
+        for dk, k in enumerate(mac["kareler"]):
+            k["1"][2] = k["6"][2] = 7 * dk
+        ben = mac["oyuncular"][0]
+        a, b = lolkoc.inceleme(mac, ben, lolkoc.olumler(mac, ben))
+        self.assertEqual((a["zaman"], a["tur"], a["baslik"]), ("5:00", "mekanik", "Başa baş bire biri kaybettin"))
+        kanit = " ".join(a["kanit"])
+        for x in ("1.200 hasar aldın, 100 verdin", "S5 Q (%75)", "1.500 altın", "karşılık veremedin"):
+            self.assertIn(x, kanit)
+        self.assertEqual((b["zaman"], b["tur"], b["kanit"][0][:20]), ("20:00", "makro", "4 takım arkadaşın he"))
+        self.assertEqual(lolkoc.en_cok_hasar(mac, ben)[0], ["S5", "Q", 900])
+
     def test_mac_lp_yalniz_emin_olunca_yazar(self):
         mac = lambda id, bitis, kazandi, kuyruk=420: {"id": id, "tarih": bitis - 1800, "dk": 30, "ben": {"kazandi": kazandi}, "mac": {"kuyruk": kuyruk}}
         solo = [[1000, "GOLD", "IV", 90, 5, 5], [5000, "GOLD", "III", 10, 6, 5], [9000, "GOLD", "IV", 85, 6, 6],

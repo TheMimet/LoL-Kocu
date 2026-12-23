@@ -11,9 +11,9 @@ import urllib.request
 
 import lolkoc
 
-SURUM = "2.0.0"
+SURUM = "2.1.0"
 SON = "https://api.github.com/repos/TheMimet/LoL-Kocu/releases/latest"
-ARALIK = 30 * 60
+ARALIK = 10 * 60
 HAZIR = {}  # {"surum", "dosya", "ozet"}: indirilmiş ve doğrulanmış yeni sürüm
 
 
@@ -59,7 +59,7 @@ def denetle():
 
 
 def baslat():
-    """Açılışta ve sonra yarım saatte bir bakar."""
+    """Açılışta ve sonra on dakikada bir bakar."""
     def dongu():
         while True:
             try:

@@ -5,6 +5,7 @@ import urllib.request
 from collections import Counter
 
 import lolkoc
+import meta
 from bilgi import ETIKET, GUVENLI, HAVUZ, IPUCU, KALIP, KALIP_SAMPIYON, KALIP_SINIF, KARSI, RAKIP
 
 DDRAGON = "https://ddragon.leagueoflegends.com"
@@ -19,7 +20,7 @@ YEDEK = {"TOP": "MIDDLE", "MIDDLE": "TOP", "BOTTOM": "UTILITY", "UTILITY": "BOTT
 
 # Rün parçaları (Riot'un açık verisinde yok; kimlikler istemciden okundu)
 PARCA = {5008: ("Değişken Kuvvet", "AdaptiveForce"), 5005: ("Saldırı Hızı", "AttackSpeed"),
-         5007: ("Yetenek Hızı", "CDRScaling"), 5001: ("Zamanla Can Artışı", "HealthScaling"),
+         5007: ("Yetenek Hızı", "CDRScaling"), 5010: ("Hareket Hızı", "MovementSpeed"), 5001: ("Zamanla Can Artışı", "HealthScaling"),
          5011: ("Can", "HealthPlus"), 5013: ("Sıvışma ve Yavaşlatma Direnci", "Tenacity")}
 VURUSCU = {"Diana", "JarvanIV", "Volibear", "Gwen", "Teemo"}  # temel rünü ne olursa olsun düz vuruşa dayananlar
 
@@ -82,6 +83,25 @@ def sayfa_coz(sayfa, etiketler, veri, sampiyon=""):
             "yan": [run[yan]["ad"], ikon[yan]], "yanRun": [[n, ikon[k]] for (_, n), k in zip(yan_yer, yanr)]}
 
 
+def meta_sayfa(grup, toplam, veri):
+    """meta.json'daki rün grubunu sayfa_coz ile aynı biçimde döndürür; güncel yamada geçersizse None."""
+    n, g, ana, yan, parca = grup
+    ad = {k: a for t in veri["run"].values() for s in t["sira"] for k, a in s.items()} | {k: t["ad"] for k, t in veri["run"].items()}
+    anahtar = {i: k for k, i in veri["id"].items()}
+    if not all(x in anahtar for x in ana + yan) or not all(p in PARCA for p in parca):
+        return None
+    bilgi = lambda x: [ad[anahtar[x]], veri["ikon"][anahtar[x]]]
+    return {"ad": f"{ad[anahtar[ana[1]]]} + {ad[anahtar[yan[0]]]}", "zaman": "", "n": n, "g": g, "pay": n / toplam,
+            "istemci": [ana[0], yan[0], ana[1:] + yan[1:] + parca], "ana": bilgi(ana[0]), "anaRun": [bilgi(x) for x in ana[1:]],
+            "yan": bilgi(yan[0]), "yanRun": [bilgi(x) for x in yan[1:]],
+            "parca": [[PARCA[p][0], f"perk-images/StatMods/StatMods{PARCA[p][1]}Icon.png"] for p in parca]}
+
+
+def ortala(n, g, agirlik):
+    """Az maçlı oranı %50'ye yaklaştırır"""
+    return (g + agirlik / 2) / (n + agirlik)
+
+
 def rakip_tahmin(rol, rakipler):
     """Görünen rakiplerden hangisi bu rolde? İstemci rakip rollerini vermez; en uygun dağılımlar aynı kişide
     birleşmiyorsa tahmin yapmaz ve boş döner."""
@@ -95,9 +115,69 @@ def rakip_tahmin(rol, rakipler):
     return aday.pop() if len(aday) == 1 else ""
 
 
-def oner(rol, rakip, maclar, veri, kapali=(), ben=""):
+def etiketleri(ad, veri):
+    """Şampiyonun özellikleri: elle yazılmışsa o, yoksa Riot'un sınıfından"""
+    yazili = next((r[ad][0].split() for r in RAKIP.values() if ad in r), None)
+    return set(yazili or [e for t in veri["sampiyon"][ad][1] for e in RIOT_ETIKET.get(t, [])])
+
+
+def takima_gore(ad, rakipler, takim, veri):
+    """(artılar, eksiler): şampiyonun görünen karşı takıma ve kendi takımının eksiğine uygunluğu"""
+    o, iyi, kotu = etiketleri(ad, veri), [], []
+    grup = [etiketleri(k, veri) for k in rakipler]
+    say = lambda *e: sum(bool(g & set(e)) for g in grup)
+    if say("tank") >= 2 and "tankkiran" in o:
+        iyi.append(f"Rakipte {say('tank')} dayanıklı var, tanklara karşı güçlü")
+    if "tank" in o:
+        for tur, ad_, zirh in ((("fiziksel", "atak"), "fiziksel", "zırh"), (("buyu",), "büyü", "büyü direnci")):
+            if say(*tur) >= 3:
+                iyi.append(f"Rakipte {say(*tur)} şampiyon {ad_} hasarı veriyor: {zirh} çok işine yarar")
+    if say("dalis") >= 2:
+        if o & {"cc", "koruyucu"}:
+            iyi.append(f"Üstünüze atlayan {say('dalis')} rakip var, kontrolün onları durdurur")
+        elif "menzil" in o and "mobil" not in o:
+            kotu.append(f"{say('dalis')} rakip üstüne atlayabilir, konumuna çok dikkat ister")
+    if say("menzil") >= 3 and o & {"kanca", "dalis"}:
+        iyi.append(f"Rakipte {say('menzil')} menzilli var, onlara ulaşabilirsin")
+    if say("cc") >= 3 and "dalis" in o and "tank" not in o:
+        kotu.append(f"{say('cc')} rakibin kontrolü bol, içeri girince kilitlenebilirsin")
+    grup = [etiketleri(k, veri) for k in takim]
+    if len(grup) >= 3:
+        if "tank" in o and not say("tank"):
+            iyi.append("Takımında ön saf yok, bu açığı kapatır")
+        if "buyu" in o and not say("buyu"):
+            iyi.append("Takımında büyü hasarı yok, dengeyi sağlar")
+        if o & {"fiziksel", "atak"} and "buyu" not in o and not say("fiziksel", "atak"):
+            iyi.append("Takımında fiziksel hasar yok, dengeyi sağlar")
+    return iyi, kotu
+
+
+def basari(maclar):
+    """(puan, artılar, eksiler): oyuncunun bu şampiyon ve roldeki sonuçları. Az maçta puan ortaya çekilir."""
+    n = len(maclar)
+    if not n:
+        return 0, [], []
+    g = sum(r["ben"]["kazandi"] for r in maclar)
+    notlar = [x for r in maclar if "mac" in r and (x := lolkoc.mac_notlari(r["mac"]).get(r["mac"]["oyuncular"].index(r["ben"]))) is not None]
+    altin = [r["fark15"][0] for r in maclar if r.get("fark15")]
+    puan = min(n, 10) / 5 + 6 * ((g + 3) / (n + 6) - .5) + .6 * sum(x - 5 for x in notlar) / (len(notlar) + 4)
+    iyi, kotu, ort = [], [], lambda x: sum(x) / len(x)
+    if len(notlar) >= 3 and ort(notlar) >= 5.5:
+        iyi.append(f"Ortalama maç notun {ort(notlar):.1f}, rol rakiplerinden iyisin".replace(".", ",", 1))
+    if len(notlar) >= 3 and ort(notlar) <= 4:
+        kotu.append(f"Ortalama maç notun {ort(notlar):.1f}, rol rakiplerinin gerisindesin".replace(".", ",", 1))
+    if len(altin) >= 3 and abs(ort(altin)) >= 300:
+        (iyi if ort(altin) > 0 else kotu).append(f"15. dakikada ortalama {abs(ort(altin)):.0f} altın {'öndesin' if ort(altin) > 0 else 'geridesin'}")
+    if n >= 3 and g / n <= .4:
+        kotu.append(f"Onunla {n} maçın {n - g} tanesini kaybettin")
+    return puan, iyi, kotu
+
+
+def oner(rol, rakip, maclar, veri, kapali=(), ben="", rakipler=(), takim=()):
     """rakip boşsa (henüz seçmediyse) her rakibe karşı oynanabilir sıralama verir.
-    kapali: yasaklanan ya da alınan şampiyonlar; ben: oyuncunun seçtiği şampiyon (havuzdaysa en üste gelir)."""
+    kapali: yasaklanan ya da alınan şampiyonlar; ben: oyuncunun seçtiği şampiyon (en üste gelir);
+    rakipler, takim: seçimde görünen karşı takım ve takım arkadaşları."""
+    rakipler, takim = ([k for k in x if k in veri["sampiyon"]] for x in (rakipler, takim))
     kayit = RAKIP[rol].get(rakip) or RAKIP.get(YEDEK.get(rol), {}).get(rakip)
     etiketler, uyari = [], None
     if kayit:
@@ -106,6 +186,8 @@ def oner(rol, rakip, maclar, veri, kapali=(), ben=""):
     elif rakip:
         etiketler = list(dict.fromkeys(e for t in veri["sampiyon"][rakip][1] for e in RIOT_ETIKET.get(t, [])))
     ayni = lambda a, b: a.lower() == b.lower()  # Riot API "FiddleSticks", Data Dragon "Fiddlesticks" yazıyor
+    istat = meta.yukle()
+    ust_lig = istat["roller"].get(rol, {})
     rol_mac = [r for r in maclar if r["ben"]["rol"] == rol]
     ustun = KARSI[rol].get(rakip, [])
 
@@ -115,27 +197,51 @@ def oner(rol, rakip, maclar, veri, kapali=(), ben=""):
         karsi = [r for r in benim if rakip and r["rakip"] and ayni(r["rakip"]["sampiyon"], rakip)]
         iyi = [m for e, m in b["iyi"].items() if e in etiketler]
         kotu = [m for e, m in b["kotu"].items() if e in etiketler]
-        if ad in ustun:
+        # Koridor eşleşmesi: yeterli üst lig maçı varsa ölçülen oran, yoksa elle yazılmış bilgi
+        m = ust_lig.get(ad, {"n": 0, "g": 0, "sayfa": [], "rakip": {}})
+        en, eg = m["rakip"].get(rakip, (0, 0))
+        esles = 25 * (ortala(en, eg, 50) - .5)
+        olculen = en >= 40
+        iyi_esles = ad in ustun and not (olculen and eg / en < .5) or olculen and esles >= .5
+        kotu_esles = rakip in KARSI[rol].get(ad, []) and not (olculen and eg / en > .5) or olculen and esles <= -.5
+        if olculen and (iyi_esles or kotu_esles):
+            (iyi if iyi_esles else kotu).insert(0, f"{veri['sampiyon'][rakip][0]} karşısında üst liglerde %{100 * eg / en:.0f} kazanıyor ({en} maç)")
+        elif iyi_esles:
             iyi.insert(0, f"{veri['sampiyon'][rakip][0]} karşısında genelde iyi bir seçim")
-        if rakip in KARSI[rol].get(ad, []):
+        elif kotu_esles:
             kotu.insert(0, f"{veri['sampiyon'][rakip][0]} sana karşı genelde rahat oynar")
-        # Tecrübe en fazla iki eşleşme etiketi kadar etkiler; bilinmeyen rakipte güvenli seçimler öne geçer
-        puan = len(iyi) - len(kotu) + min(len(benim), 10) / 5 + (not rakip and ad in GUVENLI) + 100 * (ad == ben)
+        genel = 15 * (ortala(m["n"], m["g"], 100) - .5)
+        if m["n"] >= 50 and abs(genel) >= .25:
+            (iyi if genel > 0 else kotu).append(f"Bu yamada üst liglerde %{100 * m['g'] / m['n']:.0f} kazanıyor ({m['n']} maç)")
+        if not rakip and ad in GUVENLI and ad in RAKIP[rol]:
+            iyi.append("Çoğu rakibe karşı rahat oynanır")
+        for hedef, ek in zip((iyi, kotu), takima_gore(ad, rakipler, takim, veri)):
+            hedef += ek
+        # Koridor eşleşmesi iki kat sayılır, bu rolde hiç oynanmamış şampiyon bir geriden başlar; bu rakibe karşı kendi sonucun da eklenir
+        puan = len(iyi) - len(kotu) + iyi_esles - kotu_esles + esles + genel + 100 * (ad == ben) - (bool(rol_mac) and not benim)
+        kk = sum(r["ben"]["kazandi"] for r in karsi)
+        sonuc, arti, eksi = basari(benim)
+        puan += sonuc + 4 * ((kk + 1) / (len(karsi) + 2) - .5)
+        iyi, kotu = iyi + arti, kotu + eksi
         sayfalar = [s for s in (sayfa_coz(s, etiketler, veri, ad) for s in b["sayfa"]) if s]
         if rakip and not ZOR & set(etiketler):
             sayfalar.reverse()
+        olculen_sayfa = [s for s in (meta_sayfa(g, m["n"], veri) for g in m["sayfa"]) if s]
+        # Ölçülen sayfalar önde; elle yazılanlardan yalnızca bu şampiyona özel olanlar kalır
+        sayfalar = olculen_sayfa + (sayfalar if ad in HAVUZ[rol] or not olculen_sayfa else [])
         return puan, {
-            "ad": veri["sampiyon"][ad][0], "anahtar": ad, "iyi": iyi, "kotu": kotu, "plan": b["plan"], "sayfalar": sayfalar,
+            "ad": veri["sampiyon"][ad][0], "anahtar": ad, "ustun": iyi_esles, "ust": [m["n"], m["g"]], "iyi": iyi, "kotu": kotu, "plan": b["plan"], "sayfalar": sayfalar,
             "mac": len(benim), "galibiyet": sum(r["ben"]["kazandi"] for r in benim),
-            "karsiMac": len(karsi), "karsiGalibiyet": sum(r["ben"]["kazandi"] for r in karsi)}
+            "karsiMac": len(karsi), "karsiGalibiyet": kk}
 
-    # Hazır havuza oyuncunun bu rolde en az iki kez oynadığı ve şu an seçtiği şampiyonlar eklenir
+    # Adaylar: bu rolde oynanan bütün şampiyonlar. Önermek için bir neden (artı, kendi maçın ya da hazır notum) gerekir
     oynanan = Counter(r["ben"]["sampiyon"].lower() for r in rol_mac)
-    adaylar = [ad for ad in veri["sampiyon"] if ad in HAVUZ[rol] or oynanan[ad.lower()] >= 2 or ad == ben]
+    adaylar = {*RAKIP[rol], *HAVUZ[rol], *ustun, *(k for k, m in ust_lig.items() if m["n"] >= 50), ben, *(ad for ad in veri["sampiyon"] if oynanan[ad.lower()])}
     uygun = lambda ad: ad in veri["sampiyon"] and ad not in kapali and not (rakip and ayni(ad, rakip))
-    sirala = lambda adlar: [k for _, k in sorted(map(kart, filter(uygun, adlar)), key=lambda x: -x[0])]
-    karsi_secim = sorted((kart(k)[1] for k in ustun if uygun(k)), key=lambda x: -x["mac"])  # oynadıkların önce
+    sirali = [k for _, k in sorted(map(kart, sorted(filter(uygun, adaylar))), key=lambda x: -x[0])]
+    sirali = [k for k in sirali if k["iyi"] or k["mac"] or k["anahtar"] in HAVUZ[rol] or k["anahtar"] == ben]
     return {"yama": veri["yama"], "rakip": veri["sampiyon"][rakip][0] if rakip else None, "bilinen": bool(kayit),
             "etiketler": [ETIKET[e] for e in etiketler], "uyari": uyari,
             "ipuclari": [m for e, m in IPUCU[rol].items() if e in etiketler],
-            "karsi": karsi_secim, "secenekler": sirala(adaylar)[:3]}
+            "takimda": len(rakipler), "istat": {k: istat[k] for k in ("yama", "mac", "tarih")},
+            "secenekler": [k for i, k in enumerate(sirali) if i < 12 or k["ustun"] or k["mac"] > 1]}

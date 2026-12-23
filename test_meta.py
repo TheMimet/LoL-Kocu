@@ -1,0 +1,73 @@
+"""Üst lig istatistiklerinin özetlenmesi ve önerilere etkisi"""
+import unittest
+from unittest import mock
+
+import lolkoc
+import meta
+import oneri
+
+FETIH = ([8000, 8010, 9111, 9104, 8299], [8400, 8444, 8451], [5008, 5008, 5001])
+KAVRAMA = ([8400, 8437, 8446, 8444, 8451], [8000, 9111, 9104], [5005, 5001, 5010])
+
+
+def mac(garen_kazandi, sayfa=FETIH):
+    """Üstte Garen (86) - Darius (122), diğer rollerde iki tarafta da aynı şampiyon"""
+    kisi = lambda no, rol, g: [no, rol, int(g), *sayfa]
+    return {"id": "x", "yama": "1.1", "k": [kisi(86, "TOP", garen_kazandi), *(kisi(1, r, True) for r in list(lolkoc.ROL)[1:]),
+                                            kisi(122, "TOP", not garen_kazandi), *(kisi(1, r, False) for r in list(lolkoc.ROL)[1:])]}
+
+
+class Meta(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.veri = oneri.oyun_verisi()
+        cls.roller = meta.ozetle([mac(True)] * 60 + [mac(False)] * 20 + [mac(False, KAVRAMA)] * 20 + [mac(True, KAVRAMA)] * 3, cls.veri["no"])
+
+    def test_ozet_sayilari(self):
+        g = self.roller["TOP"]["Garen"]
+        self.assertEqual((g["n"], g["g"], g["rakip"]["Darius"]), (103, 63, [103, 63]))
+        self.assertEqual([(s[0], s[1], s[2][1]) for s in g["sayfa"]], [(80, 60, 8010), (23, 3, 8437)])
+        self.assertNotIn("Annie", self.roller["JUNGLE"]["Annie"]["rakip"])  # aynı şampiyonlar eşleşme sayılmaz
+
+    def test_oneriye_etkisi(self):
+        with mock.patch.object(meta, "yukle", return_value={"yama": "1.1", "mac": 103, "tarih": "2026-01-01", "roller": self.roller}):
+            v = {x["anahtar"]: x for x in oneri.oner("TOP", "Darius", [], self.veri)["secenekler"]}
+            ters = oneri.oner("TOP", "Garen", [], self.veri, ben="Darius")["secenekler"][0]
+        garen = v["Garen"]
+        self.assertTrue(garen["ustun"])
+        self.assertIn("%61 kazanıyor (103 maç)", garen["iyi"][0])
+        self.assertIn("%39 kazanıyor (103 maç)", ters["kotu"][0])
+        for s in garen["sayfalar"]:
+            self.assertEqual((len(s["istemci"][2]), len(s["anaRun"]), len(s["yanRun"]), len(s["parca"])), (9, 4, 2, 3))
+        self.assertEqual([s["n"] for s in garen["sayfalar"]], [80, 23])
+
+    def test_depodan_yalniz_yenisi_alinir(self):
+        import io, json, tempfile
+        from pathlib import Path
+        eski = {"yama": "1.1", "mac": 10, "tarih": "2026-01-01", "roller": {}}
+        for mac, beklenen in ((50, 50), (5, 10)):  # aynı gün, daha çok maç alınır; daha azı alınmaz
+            with tempfile.TemporaryDirectory() as t, mock.patch.object(lolkoc, "KOK", Path(t)), mock.patch.object(lolkoc, "KOD", Path(t)), \
+                    mock.patch.object(meta, "OZET", Path(t) / "meta.json"), \
+                    mock.patch("urllib.request.urlopen", side_effect=lambda *a, **k: io.BytesIO(json.dumps({**eski, "mac": mac}).encode())) as ag:
+                (Path(t) / "meta.json").write_text(json.dumps(eski), encoding="utf-8")
+                meta.indir()
+                meta.indir()
+                self.assertEqual((meta.yukle()["mac"], ag.call_count), (beklenen, 1))
+
+    def test_gecersiz_run_elenir(self):
+        self.assertIsNone(oneri.meta_sayfa([10, 5, [8000, 1, 9111, 9104, 8299], *FETIH[1:]], 10, self.veri))
+
+    def test_ayikla(self):
+        kisi = lambda i: {"championId": i, "teamPosition": list(lolkoc.ROL)[i % 5], "win": i < 5, "perks": {
+            "statPerks": {"offense": 5008, "flex": 5008, "defense": 5001},
+            "styles": [{"style": 8000, "selections": [{"perk": x} for x in FETIH[0][1:]]}, {"style": 8400, "selections": [{"perk": 8451}, {"perk": 8444}]}]}}
+        ham = {"metadata": {"matchId": "KR_1"}, "info": {"queueId": 420, "gameDuration": 1500, "gameVersion": "16.24.7.1", "participants": [kisi(i) for i in range(10)]}}
+        m = meta.ayikla(ham)
+        self.assertEqual((m["yama"], m["k"][0]), ("16.24", [0, "TOP", 1, *map(list, FETIH)]))
+        self.assertNotIn("puuid", str(m))
+        ham["info"]["gameDuration"] = 200
+        self.assertIsNone(meta.ayikla(ham))
+
+
+if __name__ == "__main__":
+    unittest.main()

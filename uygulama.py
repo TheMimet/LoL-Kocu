@@ -15,6 +15,7 @@ import canli
 import guncelleme
 import istemci
 import lolkoc
+import meta
 import oneri
 
 PORT = 47653
@@ -102,6 +103,8 @@ def durum(rol="", kimlik=""):
             "alisveris": [[dk, e, esya.get(str(e), "")] for dk, e in m.get("alisveris", {}).get(ben_no, []) if e not in SARF],
             "takimlar": lolkoc.takim_ozeti(m) if m["kaynak"] == "api" else None,
             "donum": [{**d, "sen": d["olum"].count(b["pid"]), "olum": len(d["olum"])} for d in lolkoc.donum(m, b["takim"])] if m["kaynak"] == "api" else [],
+            "inceleme": lolkoc.inceleme(m, b, r["olumler"], isim=lambda ad: bul({"sampiyon": ad})[1]) if r["olumler"] is not None else None,
+            "yakan": [[bul({"sampiyon": ad})[0], bul({"sampiyon": ad})[1], y, v] for ad, y, v in lolkoc.en_cok_hasar(m, b)] if r["olumler"] else [],
             "kontrol": b["kontrol"], "fark": fark, "olumler": r["olumler"], "rakipOlum": rakip_olum.get(r["id"]),
             "hatalar": [[lolkoc.COZUM[k][0], v, lolkoc.COZUM[k][1]] for k, v in
                         sorted(r["hata"].items(), key=lambda x: -etki.get(x[0], (0,))[0])]})  # maça en çok mal olan önce
@@ -279,7 +282,7 @@ class Istek(BaseHTTPRequestHandler):
             ad = lambda n: no.get(str(n), "")
             self.yanit(200, s and {"rol": s["rol"] if s["rol"] in lolkoc.ROL else "", "ben": ad(s["ben"]), "secebilir": s.get("secebilir", False),
                                    "rakipler": (r := [ad(n) for n in s["rakipler"] if ad(n)]),
-                                   "rakip": oneri.rakip_tahmin(s["rol"], r),
+                                   "rakip": oneri.rakip_tahmin(s["rol"], r), "takim": [ad(n) for n in s.get("takim", []) if ad(n)],
                                    # sende boşsa istemci listeyi henüz hazırlamamıştır
                                    "kapali": sorted({ad(n) for n in s["kapali"]} - {""}
                                                     | ({k for n, k in no.items() if int(n) not in s["sende"]} if s["sende"] else set()))})
@@ -302,7 +305,8 @@ class Istek(BaseHTTPRequestHandler):
         if rol not in oneri.HAVUZ or (rakip and rakip not in veri["sampiyon"]):
             return self.yanit(400, {"hata": "Bu rol ya da şampiyon tanınmıyor."})
         maclar = lolkoc.yukle(100, kimlik(q.get("oyuncu")))
-        self.yanit(200, {**oneri.oner(rol, rakip, maclar, veri, q.get("kapali", "").split(","), q.get("ben", "")),
+        self.yanit(200, {**oneri.oner(rol, rakip, maclar, veri, q.get("kapali", "").split(","), q.get("ben", ""),
+                                      q.get("rakipler", "").split(","), q.get("takim", "").split(",")),
                          "hedef": hedef(maclar, rol), "gecmis": gecmis(maclar, rol, rakip, veri),
                          "not": notlar().get(f"{rol}/{rakip}", ""),
                          "roller": [[r, lolkoc.ROL[r]] for r in lolkoc.ROL], "notlu": list(oneri.RAKIP[rol]),
@@ -319,6 +323,10 @@ class Istek(BaseHTTPRequestHandler):
                     raise lolkoc.Hata("Şu an başka bir indirme sürüyor. Bitince tekrar dene.")
                 try:
                     oyun_verisi(yenile=True)
+                    try:
+                        meta.indir()
+                    except (OSError, ValueError, KeyError):  # istatistik yenilenemezse eldekiyle devam
+                        pass
                     if not aranan:
                         lolkoc.replay_topla()
                     yeni = lolkoc.api_topla(20, aranan)
