@@ -3,7 +3,7 @@ import unittest
 
 import lolkoc
 import oneri
-from bilgi import ETIKET, HAVUZ, IPUCU, RAKIP
+from bilgi import ETIKET, HAVUZ, IPUCU, KARSI, RAKIP
 
 
 class BilgiTabani(unittest.TestCase):
@@ -36,6 +36,17 @@ class BilgiTabani(unittest.TestCase):
                 self.assertLessEqual(set(etiket.split()), set(ETIKET), ad)
             for b in HAVUZ[rol].values():
                 self.assertLessEqual({*b["iyi"], *b["kotu"], *IPUCU[rol]}, set(ETIKET))
+
+    def test_karsi_secimler(self):
+        for rol in RAKIP:
+            self.assertEqual(set(KARSI[rol]), set(RAKIP[rol]))
+            for rakip, k in KARSI[rol].items():
+                self.assertEqual((len(set(k)), rakip in k), (5, False), rakip)
+                self.assertLessEqual(set(k), set(self.veri["sampiyon"]), rakip)
+        mac = {"ben": {"rol": "TOP", "sampiyon": "Irelia", "kazandi": True}, "rakip": None, "hata": {}}
+        k = [x["anahtar"] for x in oneri.oner("TOP", "Kennen", [mac], self.veri, ["Ornn"])["karsi"]]
+        self.assertEqual((k[0], len(k), "Ornn" in k), ("Irelia", 4, False))
+        self.assertEqual(oneri.oner("TOP", "", [], self.veri)["karsi"], [])
 
     def test_butun_run_sayfalari_guncel_yamada_gecerli(self):
         for rol in HAVUZ:

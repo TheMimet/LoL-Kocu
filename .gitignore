@@ -17,3 +17,4 @@ guncelleme/
 davet-kodlari.txt
 *.tmp
 *.yeni
+.wrangler/

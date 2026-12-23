@@ -27,7 +27,7 @@ VERI = KOK / "veri"
 REPLAY = [Path.home() / "OneDrive/Documents/League of Legends/Replays",
           Path.home() / "Documents/League of Legends/Replays"]
 API = "https://{}.api.riotgames.com"
-ARACI = ""  # ortak sunucu: Riot anahtarı orada durur, program davet koduyla girer (araci/worker.js)
+ARACI = "https://lolkoc.patiayak42.workers.dev"  # ortak sunucu: Riot anahtarı orada durur, program davet koduyla girer (araci/worker.js)
 # Oyuncunun sunucusu -> maç kayıtlarının tutulduğu bölge (listede yoksa europe: EUW, EUNE, TR, RU, ME)
 BOLGE = {**dict.fromkeys(("na1", "br1", "la1", "la2"), "americas"), **dict.fromkeys(("kr", "jp1"), "asia"),
          **dict.fromkeys(("oc1", "ph2", "sg2", "th2", "tw2", "vn2"), "sea")}

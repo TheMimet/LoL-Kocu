@@ -4,7 +4,7 @@ import json
 import urllib.request
 
 import lolkoc
-from bilgi import ETIKET, GUVENLI, HAVUZ, IPUCU, RAKIP
+from bilgi import ETIKET, GUVENLI, HAVUZ, IPUCU, KARSI, RAKIP
 
 DDRAGON = "https://ddragon.leagueoflegends.com"
 RIOT_ETIKET = {"Tank": ["tank"], "Mage": ["buyu", "menzil"], "Marksman": ["menzil", "atak", "fiziksel"],
@@ -124,7 +124,11 @@ def oner(rol, rakip, maclar, veri, kapali=(), ben=""):
             "mac": len(benim), "galibiyet": sum(r["ben"]["kazandi"] for r in benim),
             "karsiMac": len(karsi), "karsiGalibiyet": sum(r["ben"]["kazandi"] for r in karsi)}))
     sonuc.sort(key=lambda x: -x[0])
+    adet = lambda ad: [len(m := [r for r in rol_mac if ayni(r["ben"]["sampiyon"], ad)]), sum(r["ben"]["kazandi"] for r in m)]
+    karsi_secim = [{"anahtar": k, "ad": veri["sampiyon"][k][0], "mac": (a := adet(k))[0], "galibiyet": a[1]}
+                   for k in KARSI[rol].get(rakip, []) if k not in kapali and k in veri["sampiyon"]]
+    karsi_secim.sort(key=lambda x: -x["mac"])  # oynadıkların önce
     return {"yama": veri["yama"], "rakip": veri["sampiyon"][rakip][0] if rakip else None, "bilinen": bool(kayit),
             "etiketler": [ETIKET[e] for e in etiketler], "uyari": uyari,
             "ipuclari": [m for e, m in IPUCU[rol].items() if e in etiketler],
-            "secenekler": [s for _, s in sonuc[:3]]}
+            "karsi": karsi_secim, "secenekler": [s for _, s in sonuc[:3]]}
