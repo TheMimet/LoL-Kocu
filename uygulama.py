@@ -190,7 +190,14 @@ def kurulum(kimlik, davet):
     lolkoc.ayar_yaz(RIOT_ID=lolkoc.oyuncu_bul(kimlik, davet)[0], DAVET=davet)
 
 
-def guncelle_ve_ac():
+def mesgul():
+    """Maç aranırken, seçimde, oyunda ya da maçlar indirilirken güncelleme kendiliğinden kurulmaz."""
+    return KILIT.locked() or istemci.evre() not in ("", "None", "Lobby")
+
+
+def guncelle_ve_ac(oto=False):
+    if oto:
+        return not mesgul() and guncelleme.kendiliginden(True)
     guncelleme.kur(True)  # açık sayfa kapanmaz: yeni program açılınca ona bağlanıp kendini yeniler
 
 
@@ -330,8 +337,7 @@ class Istek(BaseHTTPRequestHandler):
             elif self.path == "/api/guncelleme":
                 if not guncelleme.HAZIR:
                     raise lolkoc.Hata("Güncelleme henüz hazır değil.")
-                self.yanit(200, {})
-                guncelle_ve_ac()
+                self.yanit(200, {"kuruluyor": guncelle_ve_ac(self.govde().get("oto", False)) is not False})
             elif self.path == "/api/anahtar":
                 anahtar_yaz(self.govde()["anahtar"].strip())
                 self.yanit(200, {})

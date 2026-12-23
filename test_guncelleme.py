@@ -9,6 +9,7 @@ from unittest import mock
 
 import guncelleme
 import lolkoc
+import uygulama
 
 EXE = b"MZ kurulum"
 
@@ -77,6 +78,17 @@ class Guncelleme(unittest.TestCase):
             self.assertEqual([guncelleme.kendiliginden(), guncelleme.kendiliginden()], [True, False])
         self.assertEqual(p.call_count, 1)
         self.assertIn("/AC=0", p.call_args[0][0])
+
+    def test_acik_pencere_mac_sirasinda_kurmaz(self):
+        self.yayin("2.0.0")
+        guncelleme.denetle()
+        with mock.patch("subprocess.Popen") as p, mock.patch.object(uygulama.istemci, "evre") as evre:
+            for evre.return_value in ("ChampSelect", "InProgress"):
+                self.assertFalse(uygulama.guncelle_ve_ac(True))
+            p.assert_not_called()
+            evre.return_value = "Lobby"
+            self.assertTrue(uygulama.guncelle_ve_ac(True))
+        self.assertIn("/AC=1", p.call_args[0][0])  # pencere yeniden bağlanabilsin
 
     def test_ortak_sunucu(self):
         Sahte.cevap.update({"/tr1/a": (200, b"[1]"), "/tr1/b": (401, '{"hata": "Kod yanlış"}'.encode()), "/tr1/c": (502, b"<html>")})

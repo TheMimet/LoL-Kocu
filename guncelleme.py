@@ -11,9 +11,9 @@ import urllib.request
 
 import lolkoc
 
-SURUM = "1.1.2"
+SURUM = "1.2.0"
 SON = "https://api.github.com/repos/TheMimet/LoL-Kocu/releases/latest"
-ARALIK = 6 * 3600
+ARALIK = 30 * 60
 HAZIR = {}  # {"surum", "dosya", "ozet"}: indirilmiş ve doğrulanmış yeni sürüm
 
 
@@ -59,7 +59,7 @@ def denetle():
 
 
 def baslat():
-    """Açılışta ve sonra altı saatte bir bakar."""
+    """Açılışta ve sonra yarım saatte bir bakar."""
     def dongu():
         while True:
             try:
@@ -78,11 +78,11 @@ def kur(ac):
     subprocess.Popen([str(HAZIR["dosya"]), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", f"/AC={int(ac)}"])
 
 
-def kendiliginden():
-    """Kimse kullanmıyorken takipçi kurar. Her sürüm bir kez denenir: kurulum olmazsa sürekli yinelenmez."""
+def kendiliginden(ac=False):
+    """Kimse kullanmıyorken takipçi ya da açık pencere (ac) kurar. Her sürüm bir kez denenir: kurulum olmazsa sürekli yinelenmez."""
     iz = lolkoc.KOK / "guncelleme" / "denenen.txt"
     if not HAZIR or (iz.exists() and iz.read_text() == HAZIR["surum"]):
         return False
     iz.write_text(HAZIR["surum"])
-    kur(False)
+    kur(ac)
     return True
