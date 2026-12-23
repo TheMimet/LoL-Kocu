@@ -36,8 +36,9 @@ ILERLEME = {"yapilan": 0, "toplam": 0, "bekle": 0}  # süren indirmenin durumu; 
 ROL = {"TOP": "Üst", "JUNGLE": "Orman", "MIDDLE": "Orta", "BOTTOM": "Alt", "UTILITY": "Destek"}
 
 # Kaba hedefler (deneyimsel eşikler, resmi istatistik değil). cs/dk, görüş/dk, kontrol totemi
-HEDEF = {"TOP": (6.5, 0.7, 2), "MIDDLE": (6.5, 0.7, 2), "BOTTOM": (7.0, 0.6, 2),
-         "JUNGLE": (5.5, 0.8, 3), "UTILITY": (0, 1.8, 5)}
+# Koridorda totem sayısı hata sayılmaz: neredeyse kimse almıyor, maç sonucuna belirgin etkisi de görülmedi
+HEDEF = {"TOP": (6.5, 0.7, 0), "MIDDLE": (6.5, 0.7, 0), "BOTTOM": (7.0, 0.6, 0),
+         "JUNGLE": (5.5, 0.8, 1), "UTILITY": (0, 1.8, 3)}
 
 # alan -> (replay alanı, API alanı)
 ALAN = {
@@ -506,12 +507,25 @@ def kiyas(sonuc):
             *(f"| {ad} | {n} | {g} | {o:.1f} | {f:+.0f} |" for ad, n, g, o, f in roller), ""]
 
 
+def etkiler(r):
+    """Her hata maç sonucuyla ne kadar ilişkili? kod -> (etki, hata varken kazanma, yokken kazanma).
+    Oyuncu ve rol rakipleri birlikte sayılır; örnek azsa etki sıfıra yaklaştırılır."""
+    kisiler, sonuc = [x for cift in r for x in cift], {}
+    for kod in COZUM:
+        var, yok = ([x["ben"]["kazandi"] for x in kisiler if (kod in x["hata"]) == v] for v in (True, False))
+        if var and yok:
+            a, b, az = sum(var) / len(var), sum(yok) / len(yok), min(len(var), len(yok))
+            sonuc[kod] = ((b - a) * az / (az + 10), a, b)
+    return sonuc
+
+
 def oncelikler(r):
-    """Hataları, rakiplerden ne kadar sık yapıldığına göre sıralar: [(kod, sen, rakip)]"""
-    sen = Counter(h for a, _ in r for h in a["hata"])
-    rakip = Counter(h for _, b in r for h in b["hata"])
-    return sorted(((k, n, rakip[k]) for k, n in sen.items() if n > rakip[k] and n >= 2),
-                  key=lambda x: x[2] - x[1])
+    """Maça en çok mal olan hatalar önce (sıklık x etki); belirgin etkisi olmayanlar girmez.
+    [(kod, sen, rakip, hata varken kazanma, yokken kazanma)]"""
+    sen, rakip = (Counter(h for cift in r for h in cift[i]["hata"]) for i in (0, 1))
+    e = etkiler(r)
+    return [(k, sen[k], rakip[k], *e[k][1:]) for k in sorted(e, key=lambda k: -sen[k] * e[k][0])
+            if sen[k] >= 2 and e[k][0] >= 0.1]
 
 
 def gelisim(r, kod, son=10):

@@ -97,6 +97,22 @@ class MacNotu(unittest.TestCase):
         self.assertEqual((mac["alisveris"], mac["yetenek"]), ({"1": [[0, 1054], [6, 3111]]}, {"1": "QER"}))
 
 
+class Oncelik(unittest.TestCase):
+    def test_sik_ama_etkisiz_hata_one_cikmaz(self):
+        k = lambda kazandi, *hata: {"ben": {"kazandi": kazandi}, "hata": dict.fromkeys(hata, "")}
+        # totem hep eksik ama sonuçla ilgisiz; "bedel" daha seyrek ama hep kaybettiriyor
+        r = [(k(False, "kontrol", "bedel"), k(True, "kontrol"))] * 8 + [(k(True, "kontrol"), k(False, "bedel"))] * 8 + [(k(True), k(False))] * 4
+        o = lolkoc.oncelikler(r)
+        self.assertEqual([x[0] for x in o], ["bedel"])
+        self.assertEqual(o[0][1:3], (8, 8))
+        self.assertEqual(o[0][3], 0)
+
+    def test_az_macta_kesin_konusmaz(self):
+        k = lambda kazandi, *hata: {"ben": {"kazandi": kazandi}, "hata": dict.fromkeys(hata, "")}
+        self.assertEqual(lolkoc.oncelikler([(k(False, "olum"), k(True))]), [])
+        self.assertEqual(lolkoc.oncelikler([]), [])
+
+
 class Gelisim(unittest.TestCase):
     def test_yon(self):
         r = lambda *var: [({"hata": {"1v1": ""} if v else {}}, None) for v in var]

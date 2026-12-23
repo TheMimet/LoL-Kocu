@@ -66,6 +66,7 @@ def durum(rol="", kimlik=""):
     cift = lolkoc.ciftler(sonuc)
     olcumler, roller = lolkoc.kiyas_veri(cift)
     rakip_olum = {a["id"]: [[o["bolge"], o["dk"]] for o in b["olumler"]] for a, b in cift}
+    etki = lolkoc.etkiler(cift)
     maclar = []
 
     def kisi(p, ben, puan):
@@ -93,7 +94,8 @@ def durum(rol="", kimlik=""):
             "alisveris": [[dk, e, esya.get(str(e), "")] for dk, e in m.get("alisveris", {}).get(ben_no, []) if e not in SARF],
             "takimlar": lolkoc.takim_ozeti(m) if m["kaynak"] == "api" else None,
             "kontrol": b["kontrol"], "fark": fark, "olumler": r["olumler"], "rakipOlum": rakip_olum.get(r["id"]),
-            "hatalar": [[lolkoc.COZUM[k][0], v, lolkoc.COZUM[k][1]] for k, v in r["hata"].items()]})
+            "hatalar": [[lolkoc.COZUM[k][0], v, lolkoc.COZUM[k][1]] for k, v in
+                        sorted(r["hata"].items(), key=lambda x: -etki.get(x[0], (0,))[0])]})  # maça en çok mal olan önce
     lig = [{"ad": ad, "amblem": g[-1][1].lower(), "kume": KUME[g[-1][1]] + ("" if g[-1][1] in lolkoc.LIG[7:] else " " + g[-1][2]), "lp": g[-1][3], "g": g[-1][4], "m": g[-1][5],
             "gecmis": [[x[0], lolkoc.lig_puani(*x[1:4]), f"{KUME[x[1]]} {x[2]}, {x[3]} LP"] for x in g[-60:]]}
            for sira, ad in (("RANKED_SOLO_5x5", "Tek/Çift"), ("RANKED_FLEX_SR", "Esnek"))
@@ -101,7 +103,7 @@ def durum(rol="", kimlik=""):
     return {"eski": kod_ani() != SURUM, "davetli": not lolkoc.ayarlar().get("RIOT_API_KEY"), "bolgeler": lolkoc.BOLGE_COZUM, "profil": lolkoc.lig_gecmisi(kimlik or sahip).get("profil"),
             "yama": yama, "lig": lig, "oyuncu": bilinen.get(kimlik.lower(), {}).get("kimlik", kimlik) or sahip, "sahip": sahip,
             "aranan": [v["kimlik"] for v in bilinen.values()][:20], "kiyasMac": len(cift), "olcumler": olcumler, "roller": roller,
-            "oncelikler": [[*lolkoc.COZUM[k], a, b, lolkoc.gelisim(cift, k)] for k, a, b in lolkoc.oncelikler(cift)],
+            "oncelikler": [[*lolkoc.COZUM[k], a, b, lolkoc.gelisim(cift, k), var, yok] for k, a, b, var, yok in lolkoc.oncelikler(cift)],
             "rolSecenek": [[k, v] for k, v in lolkoc.ROL.items() if any(r["ben"]["rol"] == k for r in tum)],
             "maclar": maclar}
 
@@ -112,7 +114,7 @@ def kimlik(metin):
 
 
 def hedef(maclar, rol):
-    """Bu maç için tek hedef: oyuncunun bu roldeki (az maç varsa bütün rollerdeki) en belirgin hatası."""
+    """Bu maç için tek hedef: oyuncunun bu rolde (az maç varsa bütün rollerde) maça en çok mal olan hatası."""
     cift = lolkoc.ciftler(maclar)
     rolde = [c for c in cift if c[0]["ben"]["rol"] == rol]
     cift = rolde if len(rolde) >= 8 else cift
