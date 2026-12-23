@@ -3,6 +3,7 @@ import urllib.error
 from unittest import mock
 
 import canli
+import uygulama
 
 
 def kisi(i, **ek):
@@ -57,6 +58,17 @@ class Canli(unittest.TestCase):
         g = self.simdi("InProgress")["kisiler"][9]
         self.assertEqual((g["kimlik"], g["lig"], g["ustalik"]), ("", None, None))
         self.assertFalse([y for y in self.yollar if "None" in y])
+
+    def test_arkadas_karnesi(self):
+        def mac(kazandi, ben, o, takim=100):
+            b = {"ad": "o0", "etiket": "T1", "takim": 100, "sampiyon": ben, "kazandi": kazandi}
+            return {"ben": b, "mac": {"oyuncular": [b, {"ad": "O1", "etiket": "t1", "takim": takim, "sampiyon": o}]}}
+        t = canli.tanisik("o1#T1", [mac(True, "Shen", "Ahri"), mac(True, "Shen", "Ahri"), mac(False, "Shen", "Jinx"), mac(True, "Shen", "Ahri", 200)])
+        self.assertEqual((t["ayni"], t["karsi"]), ([2, 3], [1, 1]))
+        adlar = {"shen": ("Shen", "Shen"), "ahri": ("Ahri", "Ahri"), "jinx": ("Jinx", "Jinx")}
+        self.assertEqual(uygulama.ikili_sec(t["ikili"], "Shen", "Jinx", adlar), {"ad": "Shen + Jinx", "g": 0, "n": 1, "simdi": True})
+        self.assertEqual(uygulama.ikili_sec(t["ikili"], "Shen", "Lux", adlar), {"ad": "Shen + Ahri", "g": 2, "n": 2, "simdi": False})
+        self.assertIsNone(uygulama.ikili_sec([], "Shen", "Lux", adlar))
 
     def test_carp_tasiyan_ormanci(self):
         r = canli.rolleri_bul([("Shen", [4, 12]), ("Malphite", [11, 4]), ("Ahri", [4, 14]), ("Jinx", [4, 7]), ("Thresh", [4, 14])])

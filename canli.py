@@ -41,15 +41,17 @@ def ustalik(puuid, no, sunucu, anahtar):
 
 
 def tanisik(kimlik, maclar):
-    """Bu oyuncuyla kayıtlı maçlarda kaç kez aynı ve karşı takımdaydın"""
+    """Bu oyuncuyla kayıtlı maçların: aynı ve karşı takımda [galibiyetin, maç]; aynı takımdaki şampiyon ikilileri"""
     ad = kimlik.lower()
-    ayni = karsi = 0
+    ayni, karsi, ikili = [0, 0], [0, 0], {}
     for r in maclar:
         p = next((p for p in r["mac"]["oyuncular"] if f"{p['ad']}#{p['etiket']}".lower() == ad), None)
         if p and p is not r["ben"]:
-            ayni += p["takim"] == r["ben"]["takim"]
-            karsi += p["takim"] != r["ben"]["takim"]
-    return [ayni, karsi]
+            birlikte = p["takim"] == r["ben"]["takim"]
+            for c in [ayni, ikili.setdefault((r["ben"]["sampiyon"], p["sampiyon"]), [0, 0])] if birlikte else [karsi]:
+                c[0] += r["ben"]["kazandi"]
+                c[1] += 1
+    return {"ayni": ayni, "karsi": karsi, "ikili": [[*k, *v] for k, v in ikili.items()]}
 
 
 def mac(kimlik=None):
@@ -71,7 +73,7 @@ def mac(kimlik=None):
                 "run": [*p.get("perks", {}).get("perkIds", [])[:1], *([p["perks"]["perkSubStyle"]] if p.get("perks") else [])],
                 "kimlik": "" if gizli else p.get("riotId", ""), "lig": None if gizli else lig(p["puuid"], sunucu, anahtar),
                 "ustalik": None if gizli else ustalik(p["puuid"], p["championId"], sunucu, anahtar),
-                "tanisik": [0, 0] if gizli else tanisik(p.get("riotId", ""), maclar)}
+                "tanisik": tanisik("" if gizli else p.get("riotId", ""), maclar)}
 
     with ThreadPoolExecutor(4) as havuz:
         kisiler = list(havuz.map(kisi, v["participants"]))

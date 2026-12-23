@@ -77,7 +77,7 @@ def durum(rol="", kimlik=""):
 
     def kisi(p, ben, puan):
         """Skor tablosu satırı"""
-        return {"not": puan, "ad": p["ad"], "etiket": p["etiket"], "ben": p is ben, "takim": p["takim"], "sampiyon": bul(p)[1], "anahtar": bul(p)[0],
+        return {"not": puan, "ad": p["ad"], "etiket": p["etiket"], "ben": p is ben, "takim": p["takim"], "rol": lolkoc.ROL.get(p["rol"], ""), "sampiyon": bul(p)[1], "anahtar": bul(p)[0],
                 "kda": [p["o"], p["d"], p["a"]], "cs": p["cs"], "hasar": p["hasar"], "gorus": p["gorus"], "altin": p["altin"],
                 "seviye": p.get("seviye"), "esya": [[e, esya.get(str(e), "")] for e in p.get("esya", [])],
                 "buyu": [buyu[str(x)] for x in p.get("buyu", []) if str(x) in buyu], "run": [run[x] for x in p.get("run", []) if x in run]}
@@ -130,6 +130,15 @@ def hedef(maclar, rol):
                   "son": [o[0][0] not in a["hata"] for a, _ in cift[:5]]} or None
 
 
+def ikili_sec(ikililer, ben, o, sampiyon):
+    """Arkadaşınla gösterilecek ikili: şu anki şampiyonlarınız, birlikte oynamadıysanız en iyi (en az 2 maçlık) ikiliniz."""
+    L = [[*(sampiyon.get(x.lower(), (x, x)) for x in i[:2]), *i[2:]] for i in ikililer]
+    simdi = next((i for i in L if (i[0][0], i[1][0]) == (ben, o)), None)
+    en_iyi = max((i for i in L if i[3] >= 2 and i[2]), key=lambda i: (i[2] / i[3], i[3]), default=None)
+    i = simdi or en_iyi
+    return i and {"ad": f"{i[0][1]} + {i[1][1]}", "g": i[2], "n": i[3], "simdi": bool(simdi)}
+
+
 def canli_mac(m):
     """canli.mac() sonucuna ad, görsel, rol ve (rolü bilinen Sihirdar Vadisi maçlarında) koridor sırası ekler."""
     if not m or m.get("bekle"):
@@ -137,6 +146,8 @@ def canli_mac(m):
     veri = oyun_verisi()
     run = {n: k for k, n in veri["id"].items() if k in veri["ikon"]}
     adlar = {k: v["ad"] for k, v in veri["run"].items()} | {k: ad for v in veri["run"].values() for s in v["sira"] for k, ad in s.items()}
+    sampiyon = {k.lower(): (k, v[0]) for k, v in veri["sampiyon"].items()}
+    ben = next((veri["no"].get(str(p["no"]), "") for p in m["kisiler"] if p["ben"]), "")
     kisiler = []
     for takim in (100, 200):
         grup = [p for p in m["kisiler"] if p["takim"] == takim]
@@ -144,6 +155,7 @@ def canli_mac(m):
         vadi = m["harita"] == 11 and len(grup) == 5
         roller = canli.rolleri_bul([(a, p["buyu"]) for a, p in zip(anahtarlar, grup)]) if vadi else [""] * len(grup)
         yeni = [{**p, "anahtar": a, "sampiyon": veri["sampiyon"][a][0] if a else "?", "rol": r, "rolAd": lolkoc.ROL.get(r, ""),
+                 "tanisik": {**p["tanisik"], "ikili": ikili_sec(p["tanisik"]["ikili"], ben, a, sampiyon)},
                  "buyu": [veri["buyu"][str(b)] for b in p["buyu"] if str(b) in veri["buyu"]],
                  "run": [[adlar[run[x]], veri["ikon"][run[x]]] for x in p["run"] if x in run],
                  "lig": p["lig"] and {s: e and {**e, "ad": KUME[e["kume"]] + ("" if e["kume"] in lolkoc.LIG[7:] else " " + e["bolum"])}
