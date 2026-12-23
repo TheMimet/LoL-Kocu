@@ -7,6 +7,7 @@ import sys
 import threading
 import time
 import urllib.parse
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -22,7 +23,12 @@ OYUN_KILIT = threading.Lock()
 NOT_KILIT = threading.Lock()
 EDGE = next((y for k in ("ProgramFiles(x86)", "ProgramFiles")
              if os.path.exists(y := os.path.join(os.environ.get(k, ""), r"Microsoft\Edge\Application\msedge.exe"))), "msedge.exe")
-PENCERE = []  # açık Edge penceresi; güncellemeden önce kapatılır
+# Pencerenin açık olduğu, sayfanın kendi bağlantısından anlaşılır. Edge süreci ölçü değildir: pencere kapansa da
+# arkada çalışır, yeni açılışta da pencereyi eski sürece devredip hemen çıkar.
+BAGLI = set()  # açık sayfaların /api/acik bağlantıları
+SON_ISTEK = [0.0]
+BOSTA = 30  # hiçbir sayfa bağlı değilken program kaç saniye daha açık kalır (yenileme ve yavaş açılış için)
+NABIZ = 3
 
 
 def kod_ani():
@@ -184,9 +190,7 @@ def kurulum(kimlik, davet):
 
 
 def guncelle_ve_ac():
-    guncelleme.kur(True)
-    for p in PENCERE:
-        p.terminate()
+    guncelleme.kur(True)  # açık sayfa kapanmaz: yeni program açılınca ona bağlanıp kendini yeniler
 
 
 class Istek(BaseHTTPRequestHandler):
@@ -209,9 +213,28 @@ class Istek(BaseHTTPRequestHandler):
         # Başka web sitelerinin bu sunucuyla konuşmasını engeller (DNS rebinding / CSRF)
         yerel = self.headers.get("Host") in {f"{h}:{self.server.server_port}" for h in ("127.0.0.1", "localhost")}
         if yerel and (self.command == "GET" or self.headers.get("X-Lolkoc") == "1"):
+            SON_ISTEK[0] = time.monotonic()
             return True
         self.yanit(403, {"hata": "İzin yok"})
         return False
+
+    def acik(self):
+        """Sayfa açık kaldığı sürece süren bağlantı. İlk satır sürümü bildirir; sayfa değiştiğini görürse kendini yeniler."""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        BAGLI.add(self)
+        try:
+            self.wfile.write(f"retry: 1000\ndata: {guncelleme.SURUM}-{SURUM}\n\n".encode())
+            while True:
+                time.sleep(NABIZ)
+                self.wfile.write(b": \n\n")
+        except OSError:  # sayfa kapandı
+            pass
+        finally:
+            BAGLI.discard(self)
+            SON_ISTEK[0] = time.monotonic()
 
     def do_GET(self):
         if not self.izinli():
@@ -219,6 +242,8 @@ class Istek(BaseHTTPRequestHandler):
         u = urllib.parse.urlsplit(self.path)
         if u.path == "/":
             self.yanit(200, (lolkoc.KOD / "arayuz.html").read_bytes(), "text/html")
+        elif u.path == "/api/acik":
+            self.acik()
         elif u.path == "/api/durum":
             q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
             self.yanit(200, durum(q.get("rol", ""), kimlik(q.get("oyuncu"))))
@@ -323,23 +348,43 @@ class Sunucu(ThreadingHTTPServer):
 
 
 def pencere():
-    """Pencere kapanana kadar bekler."""
-    p = subprocess.Popen([EDGE, f"--app=http://127.0.0.1:{PORT}/{'#once' if '--once' in sys.argv else ''}", f"--user-data-dir={lolkoc.KOK / '.pencere'}",
-                          "--no-first-run", "--no-default-browser-check", "--window-size=1400,900"])
-    PENCERE.append(p)
-    p.wait()
+    subprocess.Popen([EDGE, f"--app=http://127.0.0.1:{PORT}/{'#once' if '--once' in sys.argv else ''}", f"--user-data-dir={lolkoc.KOK / '.pencere'}",
+                      "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--window-size=1400,900"])
+
+
+def zaten_acik():
+    """Program çalışıyor mu? Sorunca kapanmak üzere olanın süresi de baştan başlar."""
+    try:
+        urllib.request.urlopen(f"http://127.0.0.1:{PORT}/api/ilerleme", timeout=3).close()
+        return True
+    except OSError:
+        return False
+
+
+def bosta():
+    return not BAGLI and time.monotonic() - SON_ISTEK[0] > BOSTA
 
 
 def calistir():
     try:
         sunucu = Sunucu(("127.0.0.1", PORT), Istek)
     except OSError:  # zaten açık: aynı sunucuya yeni pencere
-        return pencere()
+        if zaten_acik():
+            return pencere()
+        time.sleep(2)  # tam o anda kapanıyordu
+        sunucu = Sunucu(("127.0.0.1", PORT), Istek)
     guncelleme.baslat()
     if "--sunucu" in sys.argv:
         return sunucu.serve_forever()
     threading.Thread(target=sunucu.serve_forever, daemon=True).start()
-    pencere()
+    son = time.monotonic() + 5 * ("--devam" in sys.argv)  # güncellemeden sonra: açık kalan sayfa bağlanırsa ikinci pencere açma
+    while not BAGLI and time.monotonic() < son:
+        time.sleep(0.2)
+    if not BAGLI:
+        pencere()
+    SON_ISTEK[0] = time.monotonic()
+    while not bosta():
+        time.sleep(1)
 
 
 if __name__ == "__main__":

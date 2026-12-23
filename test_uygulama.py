@@ -2,6 +2,7 @@ import http.client
 import json
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -51,6 +52,22 @@ class SunucuTesti(unittest.TestCase):
                 kod, v = self.iste("POST", "/api/run", json.dumps({"sayfa": sayfa}), **{"X-Lolkoc": "1"})
                 self.assertEqual((kod, v["anahtar"]), (400, False))
             aktar.assert_not_called()
+
+    def test_program_acik_sayfaya_gore_yasar(self):
+        with mock.patch.object(uygulama, "BOSTA", 0.3), mock.patch.object(uygulama, "NABIZ", 0.05):
+            c = http.client.HTTPConnection("127.0.0.1", self.s.server_port, timeout=5)
+            c.request("GET", "/api/acik")
+            y = c.getresponse()
+            self.assertIn(b"retry", y.readline())
+            self.assertIn(uygulama.guncelleme.SURUM.encode(), y.readline())
+            time.sleep(0.6)
+            self.assertFalse(uygulama.bosta())  # sayfa bağlıyken istek gelmese de kapanmaz
+            y.close()
+            c.close()
+            son = time.monotonic() + 4
+            while not uygulama.bosta() and time.monotonic() < son:
+                time.sleep(0.05)
+            self.assertTrue(uygulama.bosta())
 
     def test_istemcide_sec_her_sampiyonda_calisir(self):
         for no, ad in ((98, "Shen"), (54, "Malphite"), (106, "Volibear")):  # yalnız listenin ilki çalışıyordu

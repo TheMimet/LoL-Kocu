@@ -28,8 +28,8 @@ Name: "{userprograms}\LoL Koçu"; Filename: "{app}\LoL Kocu.exe"
 Name: "{userstartup}\LoL Kocu Takipci"; Filename: "{app}\LoL Kocu.exe"; Parameters: "takipci"
 [Run]
 Filename: "{app}\LoL Kocu.exe"; Parameters: "takipci --devam"; Flags: nowait
-Filename: "{app}\LoL Kocu.exe"; Flags: nowait; Check: YenidenAc
-Filename: "{app}\LoL Kocu.exe"; Description: "LoL Koçu'nu aç"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\LoL Kocu.exe"; Parameters: "--devam"; Flags: nowait; Check: YenidenAc
+Filename: "{app}\LoL Kocu.exe"; Parameters: "--devam"; Description: "LoL Koçu'nu aç"; Flags: nowait postinstall skipifsilent
 [Code]
 function YenidenAc: Boolean;
 begin
