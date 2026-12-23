@@ -52,6 +52,12 @@ class SunucuTesti(unittest.TestCase):
                 self.assertEqual((kod, v["anahtar"]), (400, False))
             aktar.assert_not_called()
 
+    def test_istemcide_sec_her_sampiyonda_calisir(self):
+        for no, ad in ((98, "Shen"), (54, "Malphite"), (106, "Volibear")):  # yalnız listenin ilki çalışıyordu
+            with mock.patch.object(uygulama.istemci, "goster") as g:
+                self.assertEqual(self.iste("POST", "/api/sec", json.dumps({"sampiyon": ad}), **{"X-Lolkoc": "1"}), (200, {}))
+                g.assert_called_once_with(no)
+
     def test_secim_ucu(self):
         with mock.patch.object(uygulama.istemci, "secim", return_value=None):
             self.assertEqual(self.iste("GET", "/api/secim"), (200, None))

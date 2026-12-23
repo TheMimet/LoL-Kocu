@@ -286,7 +286,8 @@ class Istek(BaseHTTPRequestHandler):
                 istemci.aktar(ana, yan, runler)
                 self.yanit(200, {})
             elif self.path == "/api/sec":
-                no = next((int(n) for n, k in oyun_verisi()["no"].items() if k == self.govde()["sampiyon"]), None)
+                sampiyon = self.govde()["sampiyon"]  # gövde yalnız bir kez okunabilir
+                no = next((int(n) for n, k in oyun_verisi()["no"].items() if k == sampiyon), None)
                 if no is None:
                     raise lolkoc.Hata("Bu şampiyon tanınmıyor.")
                 istemci.goster(no)
