@@ -146,7 +146,8 @@ def canli_mac(m):
         yeni = [{**p, "anahtar": a, "sampiyon": veri["sampiyon"][a][0] if a else "?", "rol": r, "rolAd": lolkoc.ROL.get(r, ""),
                  "buyu": [veri["buyu"][str(b)] for b in p["buyu"] if str(b) in veri["buyu"]],
                  "run": [[adlar[run[x]], veri["ikon"][run[x]]] for x in p["run"] if x in run],
-                 "lig": p["lig"] and {**p["lig"], "ad": KUME[p["lig"]["kume"]] + ("" if p["lig"]["kume"] in lolkoc.LIG[7:] else " " + p["lig"]["bolum"])}}
+                 "lig": p["lig"] and {s: e and {**e, "ad": KUME[e["kume"]] + ("" if e["kume"] in lolkoc.LIG[7:] else " " + e["bolum"])}
+                                      for s, e in p["lig"].items()}}
                 for p, a, r in zip(grup, anahtarlar, roller)]
         kisiler += sorted(yeni, key=lambda p: list(lolkoc.ROL).index(p["rol"])) if vadi else yeni
     return {**m, "kisiler": kisiler, "sira": SIRA.get(m["kuyruk"], "Diğer")}

@@ -24,11 +24,10 @@ def rolleri_bul(oyuncular):
 
 
 def lig(puuid, sunucu, anahtar):
-    """Tek/Çift ligi; yoksa Esnek"""
+    """Tek/Çift ve Esnek ligi; oynamadığı sıra None"""
     v = {e["queueType"]: e for e in lolkoc.istek(f"/lol/league/v4/entries/by-puuid/{puuid}", anahtar, sunucu)}
-    e = v.get("RANKED_SOLO_5x5") or v.get("RANKED_FLEX_SR")
-    return e and {"kume": e["tier"], "bolum": e["rank"], "lp": e["leaguePoints"], "g": e["wins"], "m": e["losses"],
-                  "esnek": e["queueType"] == "RANKED_FLEX_SR"}
+    return {ad: (e := v.get(sira)) and {"kume": e["tier"], "bolum": e["rank"], "lp": e["leaguePoints"], "g": e["wins"], "m": e["losses"]}
+            for ad, sira in (("solo", "RANKED_SOLO_5x5"), ("esnek", "RANKED_FLEX_SR"))}
 
 
 def ustalik(puuid, no, sunucu, anahtar):

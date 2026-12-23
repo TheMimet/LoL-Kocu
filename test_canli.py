@@ -26,7 +26,8 @@ class Canli(unittest.TestCase):
         if "/spectator/" in yol and self.basladi:
             return {"gameId": 7, "mapId": 11, "gameQueueConfigId": 420, "participants": [kisi(i) for i in range(9)] + [kisi(9, puuid=None, riotId="Gizli#X")]}
         if "/league/" in yol:
-            return []
+            sira = lambda ad, lp: {"queueType": ad, "tier": "GOLD", "rank": "II", "leaguePoints": lp, "wins": 6, "losses": 4}
+            return {"p2": [sira("RANKED_FLEX_SR", 20), sira("RANKED_SOLO_5x5", 70)], "p3": [sira("RANKED_FLEX_SR", 20)]}.get(yol.rsplit("/", 1)[1], [])
         raise urllib.error.HTTPError(yol, 404, "yok", {}, None)
 
     def simdi(self, evre):
@@ -46,7 +47,9 @@ class Canli(unittest.TestCase):
         self.assertEqual(self.simdi("InProgress"), m)
         self.assertEqual(len(self.yollar), n)
         self.assertEqual([k["ben"] for k in m["kisiler"]].count(True), 1)
-        self.assertEqual((m["kisiler"][1]["lig"], m["kisiler"][1]["ustalik"]["puan"]), (None, 0))
+        self.assertEqual((m["kisiler"][1]["lig"], m["kisiler"][1]["ustalik"]["puan"]), ({"solo": None, "esnek": None}, 0))
+        self.assertEqual([m["kisiler"][2]["lig"][s]["lp"] for s in ("solo", "esnek")], [70, 20])
+        self.assertIsNone(m["kisiler"][3]["lig"]["solo"])  # yalnız Esnek oynayan, Tek/Çift'te derecesiz görünür
         self.assertIsNone(self.simdi("EndOfGame"))
         self.assertEqual(canli.SON, {})
 
