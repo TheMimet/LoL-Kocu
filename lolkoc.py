@@ -1,0 +1,602 @@
+"""LoL Koçu: maç kayıtlarını toplar, tekrar eden hataları bulur, rapor yazar.
+
+  py lolkoc.py replay             Replay klasöründeki .rofl dosyalarını işle
+  py lolkoc.py api [adet]         Son maçları Riot API'den zaman çizelgesiyle indir
+  py lolkoc.py rapor [adet]       Son maçlardan rapor.md üret
+  py lolkoc.py kare VIDEO BAŞ SÜRE   Videodan (saniye) kare tablosu çıkar
+"""
+import json
+import os
+import struct
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from pathlib import Path
+
+PAKET = getattr(sys, "frozen", False)  # kurulu program: kod kurulum klasöründe, veriler kullanıcının veri klasöründe
+KOD = Path(__file__).parent
+KOK = Path(os.environ["LOCALAPPDATA"]) / "LoL Kocu" if PAKET else KOD
+KOK.mkdir(exist_ok=True)
+VERI = KOK / "veri"
+REPLAY = [Path.home() / "OneDrive/Documents/League of Legends/Replays",
+          Path.home() / "Documents/League of Legends/Replays"]
+API = "https://{}.api.riotgames.com"
+ARACI = ""  # ortak sunucu: Riot anahtarı orada durur, program davet koduyla girer (araci/worker.js)
+# Oyuncunun sunucusu -> maç kayıtlarının tutulduğu bölge (listede yoksa europe: EUW, EUNE, TR, RU, ME)
+BOLGE = {**dict.fromkeys(("na1", "br1", "la1", "la2"), "americas"), **dict.fromkeys(("kr", "jp1"), "asia"),
+         **dict.fromkeys(("oc1", "ph2", "sg2", "th2", "tw2", "vn2"), "sea")}
+LIG = ["IRON", "BRONZE", "SILVER", "GOLD", "PLATINUM", "EMERALD", "DIAMOND", "MASTER", "GRANDMASTER", "CHALLENGER"]
+ILERLEME = {"yapilan": 0, "toplam": 0, "bekle": 0}  # süren indirmenin durumu; bekle: Riot sınırı ne zaman kalkacak
+ROL = {"TOP": "Üst", "JUNGLE": "Orman", "MIDDLE": "Orta", "BOTTOM": "Alt", "UTILITY": "Destek"}
+
+# Kaba hedefler (deneyimsel eşikler, resmi istatistik değil). cs/dk, görüş/dk, kontrol totemi
+HEDEF = {"TOP": (6.5, 0.7, 2), "MIDDLE": (6.5, 0.7, 2), "BOTTOM": (7.0, 0.6, 2),
+         "JUNGLE": (5.5, 0.8, 3), "UTILITY": (0, 1.8, 5)}
+
+# alan -> (replay alanı, API alanı)
+ALAN = {
+    "ad": ("RIOT_ID_GAME_NAME", "riotIdGameName"), "etiket": ("RIOT_ID_TAG_LINE", "riotIdTagline"),
+    "sampiyon": ("SKIN", "championName"), "takim": ("TEAM", "teamId"),
+    "rol": ("TEAM_POSITION", "teamPosition"), "o": ("CHAMPIONS_KILLED", "kills"),
+    "d": ("NUM_DEATHS", "deaths"), "a": ("ASSISTS", "assists"),
+    "minyon": ("MINIONS_KILLED", "totalMinionsKilled"),
+    "orman": ("NEUTRAL_MINIONS_KILLED", "neutralMinionsKilled"),
+    "gorus": ("VISION_SCORE", "visionScore"),
+    "kontrol": ("VISION_WARDS_BOUGHT_IN_GAME", "visionWardsBoughtInGame"),
+    "altin": ("GOLD_EARNED", "goldEarned"),
+    "hasar": ("TOTAL_DAMAGE_DEALT_TO_CHAMPIONS", "totalDamageDealtToChampions"),
+    "olu_sn": ("TOTAL_TIME_SPENT_DEAD", "totalTimeSpentDead"),
+}
+METIN = {"ad", "etiket", "sampiyon", "rol"}
+
+
+def ayarlar():
+    dosya = KOK / ".env"
+    satirlar = dosya.read_text(encoding="utf-8-sig").splitlines() if dosya.exists() else []
+    return {k.strip(): v.strip() for k, v in (s.split("=", 1) for s in satirlar if "=" in s)}
+
+
+def ayar_yaz(**yeni):
+    gecici = KOK / ".env.tmp"
+    gecici.write_text("".join(f"{k}={v}\n" for k, v in {**ayarlar(), **yeni}.items()), encoding="utf-8")
+    gecici.replace(KOK / ".env")
+
+
+def giris(ayar):
+    """Riot'a giriş: kendi anahtarı olan doğrudan, davet kodu olan ortak sunucudan geçer."""
+    g = ayar.get("RIOT_API_KEY") or ayar.get("DAVET")
+    if not g:
+        raise Hata("RIOT_API_KEY boş. https://developer.riotgames.com adresinden al, .env dosyasına yaz.")
+    return g
+
+
+def oyuncu(ham, kaynak):
+    p = {k: (ham[a[kaynak]] if k in METIN else int(ham[a[kaynak]])) for k, a in ALAN.items()}
+    p["cs"] = p.pop("minyon") + p.pop("orman")
+    p["kazandi"] = ham["WIN"] == "Win" if kaynak == 0 else ham["win"]
+    return p
+
+
+def kaydet(mac):
+    VERI.mkdir(exist_ok=True)
+    gecici = VERI / f"{mac['id']}.tmp"  # program aynı anda okurken yarım dosya görmesin
+    gecici.write_text(json.dumps(mac, ensure_ascii=False), encoding="utf-8")
+    gecici.replace(VERI / f"{mac['id']}.json")
+
+
+class Hata(Exception):
+    """Kullanıcıya gösterilecek, beklenen hata."""
+
+
+# --- Toplama ---------------------------------------------------------------
+
+def replay_oku(yol):
+    b = yol.read_bytes()
+    n = struct.unpack("<I", b[-4:])[0]
+    ust = json.loads(b[-4 - n:-4])
+    return {"id": yol.stem.replace("-", "_"), "kaynak": "replay",
+            "tarih": yol.stat().st_mtime, "dk": ust["gameLength"] / 60000,
+            "oyuncular": [oyuncu(p, 0) for p in json.loads(ust["statsJson"])]}
+
+
+def replay_topla():
+    for yol in (y for k in REPLAY if k.exists() for y in sorted(k.glob("*.rofl"))):
+        hedef = VERI / f"{yol.stem.replace('-', '_')}.json"
+        if hedef.exists():  # API kaydı daha zengin; üstüne yazma
+            continue
+        try:
+            kaydet(replay_oku(yol))
+            print("işlendi", yol.name)
+        except (ValueError, KeyError, struct.error) as e:
+            print("OKUNAMADI", yol.name, repr(e))
+
+
+def istek(yol, anahtar, bolge="europe"):
+    dogrudan = anahtar.startswith("RGAPI-")
+    if not dogrudan and not ARACI:
+        raise Hata("Ortak sunucu henüz kurulmadı.")
+    adres, baslik = (API.format(bolge), "X-Riot-Token") if dogrudan else (f"{ARACI}/{bolge}", "X-Davet")
+    while True:
+        try:
+            r = urllib.request.Request(adres + yol, headers={baslik: anahtar, "User-Agent": "lolkoc/1.0"})
+            with urllib.request.urlopen(r, timeout=20) as y:
+                return json.load(y)
+        except urllib.error.HTTPError as e:
+            if e.code == 429:
+                sn = int(e.headers.get("Retry-After", 10))
+                ILERLEME["bekle"] = time.time() + sn
+                time.sleep(sn)
+            elif not dogrudan and e.code in (401, 502):
+                try:
+                    metin = json.load(e)["hata"]
+                except (ValueError, KeyError, TypeError):
+                    metin = "Ortak sunucuya ulaşılamadı. Biraz sonra tekrar dene."
+                raise Hata(metin) from e
+            elif e.code in (401, 403):
+                raise Hata(f"Riot isteği reddetti ({e.code}): {e.read().decode(errors='replace')[:200]}") from e
+            else:
+                raise
+
+
+def ek_bilgi(p):
+    """Yalnızca API'de bulunan görsel bilgiler: eşyalar, sihirdar büyüleri, temel rün ve yan ağaç."""
+    stil = p.get("perks", {}).get("styles", [])
+    return {"puuid": p.get("puuid", ""), "seviye": p.get("champLevel", 0), "esya": [p.get(f"item{i}", 0) for i in range(7)],
+            "buyu": [p.get("summoner1Id", 0), p.get("summoner2Id", 0)],
+            "run": [stil[0]["selections"][0]["perk"], stil[1]["style"]] if len(stil) == 2 else []}
+
+
+def siralar(olaylar):
+    """Zaman çizelgesinden kişi başına satın alınan eşyalar [[dakika, eşya]] ve yetenek sırası ("QWEQ...")"""
+    esya, yetenek = {}, {}
+    for e in olaylar:
+        k = str(e.get("participantId", 0))
+        if e["type"] == "ITEM_PURCHASED":
+            esya.setdefault(k, []).append([round(e["timestamp"] / 60000, 1), e["itemId"]])
+        elif e["type"] == "ITEM_UNDO" and e.get("beforeId"):  # geri alınan alışveriş
+            alinan = esya.get(k, [])
+            i = next((i for i in range(len(alinan) - 1, -1, -1) if alinan[i][1] == e["beforeId"]), None)
+            if i is not None:
+                del alinan[i]
+        elif e["type"] == "SKILL_LEVEL_UP" and e.get("levelUpType", "NORMAL") == "NORMAL":
+            yetenek[k] = yetenek.get(k, "") + "QWER"[e["skillSlot"] - 1]
+    return {"alisveris": esya, "yetenek": yetenek}
+
+
+def api_mac(mac, cizelge):
+    b = mac["info"]
+    return {"id": mac["metadata"]["matchId"], "kaynak": "api", "kuyruk": b.get("queueId", -1),
+            **siralar([e for kare in cizelge["info"]["frames"] for e in kare["events"]]),
+            "tarih": b["gameStartTimestamp"] / 1000, "dk": b["gameDuration"] / 60,
+            "oyuncular": [dict(oyuncu(p, 1), pid=p["participantId"], **ek_bilgi(p)) for p in b["participants"]],
+            "kareler": [{k: [f["totalGold"], f["xp"], f["minionsKilled"] + f["jungleMinionsKilled"]]
+                         for k, f in kare["participantFrames"].items()}
+                        for kare in cizelge["info"]["frames"]],
+            "olaylar": [e for kare in cizelge["info"]["frames"] for e in kare["events"]
+                        if e["type"] in ("CHAMPION_KILL", "ELITE_MONSTER_KILL", "BUILDING_KILL")]}
+
+
+def bilinenler():
+    """Aranan oyuncular, en son aranan önce: {küçük harfli kimlik: {"kimlik", "puuid"}}"""
+    dosya = KOK / "oyuncular.json"
+    return json.loads(dosya.read_text(encoding="utf-8")) if dosya.exists() else {}
+
+
+def oyuncu_bul(kimlik, anahtar):
+    """Ad#Etiket -> (Riot'taki yazımıyla kimlik, puuid, bölge, sunucu)"""
+    ad, _, etiket = (x.strip() for x in kimlik.partition("#"))
+    if not (2 <= len(ad) <= 20 and 2 <= len(etiket) <= 8) or "#" in etiket:
+        raise Hata("Adı etiketiyle birlikte yaz: Ad#Etiket (örneğin Oyuncu#TR1).")
+    try:
+        h = istek(f"/riot/account/v1/accounts/by-riot-id/{urllib.parse.quote(ad, safe='')}/{urllib.parse.quote(etiket, safe='')}", anahtar)
+    except urllib.error.HTTPError as e:
+        if e.code in (400, 404):
+            raise Hata(f"{ad}#{etiket} bulunamadı. Adı ve etiketi kontrol et.") from e
+        raise
+    try:
+        sunucu = istek(f"/riot/account/v1/region/by-game/lol/by-puuid/{h['puuid']}", anahtar)["region"].lower()
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            raise
+        raise Hata(f"{ad}#{etiket} adlı hesabın League of Legends kaydı yok.") from e
+    return f"{h.get('gameName', ad)}#{h.get('tagLine', etiket)}", h["puuid"], BOLGE.get(sunucu, "europe"), sunucu
+
+
+def yaz(ad, veri):
+    gecici = KOK / f"{ad}.tmp"
+    gecici.write_text(json.dumps(veri, ensure_ascii=False), encoding="utf-8")
+    gecici.replace(KOK / ad)
+
+
+def lig_gecmisi(kimlik=None):
+    """{sıra: [[zaman, küme, bölüm, LP, galibiyet, mağlubiyet], ...]} eskiden yeniye"""
+    dosya = KOK / "lig.json"
+    veri = json.loads(dosya.read_text(encoding="utf-8")) if dosya.exists() else {}
+    return veri if kimlik is None else veri.get(kimlik.lower(), {})
+
+
+def lig_kaydet(kimlik, puuid, sunucu, anahtar):
+    """Riot yalnızca şu anki ligi verir; geçmiş, her güncellemede değişiklik oldukça burada birikir."""
+    try:
+        ligler = istek(f"/lol/league/v4/entries/by-puuid/{puuid}", anahtar, sunucu)
+    except urllib.error.HTTPError:  # lig bilgisi gelmese de maçlar indirilir
+        return
+    hepsi = lig_gecmisi()
+    benim = hepsi.setdefault(kimlik.lower(), {})
+    for e in ligler:
+        if e.get("tier") in LIG:
+            yeni = [e["tier"], e["rank"], e["leaguePoints"], e["wins"], e["losses"]]
+            g = benim.setdefault(e["queueType"], [])
+            if not g or g[-1][1:] != yeni:
+                g.append([round(time.time()), *yeni])
+    try:
+        p = istek(f"/lol/summoner/v4/summoners/by-puuid/{puuid}", anahtar, sunucu)
+        benim["profil"] = [p["profileIconId"], p["summonerLevel"]]
+    except urllib.error.HTTPError:  # simge süs; gelmezse eskisi kalır
+        pass
+    yaz("lig.json", hepsi)
+
+
+def lig_puani(kume, bolum, lp):
+    """Farklı kümeleri aynı eksende göstermek için: her küme 400, her bölüm 100 puan"""
+    i = LIG.index(kume)
+    return 2800 + lp if i >= 7 else i * 400 + {"IV": 0, "III": 1, "II": 2, "I": 3}[bolum] * 100 + lp
+
+
+def api_topla(adet, kimlik=None):
+    """Oyuncunun (verilmezse program sahibinin) yeni maçlarını indirir: kaç tane indirdiği."""
+    ayar = ayarlar()
+    anahtar = giris(ayar)
+    ILERLEME.update(yapilan=0, toplam=0, bekle=0)
+    tam, puuid, bolge, sunucu = oyuncu_bul(kimlik or ayar["RIOT_ID"], anahtar)
+    if kimlik:
+        kayit = {tam.lower(): {"kimlik": tam, "puuid": puuid}}
+        yaz("oyuncular.json", {**kayit, **{k: v for k, v in bilinenler().items() if k not in kayit}})
+    lig_kaydet(tam, puuid, sunucu, anahtar)
+
+    def indir(mid):
+        hedef = VERI / f"{mid}.json"
+        var = hedef.exists()
+        yeni = not (var and {"kuyruk", "yetenek"} <= json.loads(hedef.read_text(encoding="utf-8")).keys())  # eski biçimli kayıt yenilenir
+        if yeni:
+            mac = istek(f"/lol/match/v5/matches/{mid}", anahtar, bolge)
+            # yalnızca Sihirdar Vadisi; başkasının özel maçı (sıra 0) Riot kuralı gereği gösterilmez
+            yeni = mac["info"]["mapId"] == 11 and not (kimlik and mac["info"].get("queueId") == 0)
+            if yeni:
+                kaydet(api_mac(mac, istek(f"/lol/match/v5/matches/{mid}/timeline", anahtar, bolge)))
+        ILERLEME["yapilan"] += 1
+        return yeni and not var
+
+    maclar = istek(f"/lol/match/v5/matches/by-puuid/{puuid}/ids?count={adet}", anahtar, bolge)
+    ILERLEME["toplam"] = len(maclar)
+    with ThreadPoolExecutor(4) as havuz:
+        return sum(havuz.map(indir, maclar))
+
+
+# --- Analiz ----------------------------------------------------------------
+
+def saat(ms):
+    return f"{ms // 60000}:{ms // 1000 % 60:02d}"
+
+
+BOLGE_COZUM = {
+    "üst koridor": "Dalga rakip kuleye yakınken nehir girişine totem koy; ormancıyı görmüyorsan geri çekil.",
+    "orta koridor": "İki yan girişe de totem gerekir. Yetenek ya da büyün yokken dalganın ortasında durma.",
+    "alt koridor": "Rakip destek ya da ormancı görünmüyorsa çalıya ve dalganın önüne yürüme.",
+    "nehir": "Nehre dalganı ittikten sonra ve takım arkadaşınla gir; ejder ve Baron'a erken git, girişe totem koy.",
+    "kendi ormanın": "Rakip ormanına girdiyse tek başına karşılamaya gitme; önce görüş aç, yardım iste.",
+    "rakip orman": "Rakip ormana görüşsüz girme. Kaç rakibi haritada gördüğünü say, üçten azsa çık.",
+    "kendi üssün": "Kuşatmada kulenin arkasında kal; dirilmesini beklediğin takım arkadaşların varken savaş açma.",
+    "rakip üs": "Kule ya da inhibitör düştükten sonra fazladan kalma; dirilen rakipler gelmeden çık."}
+KENAR = 14900  # Sihirdar Vadisi'nin yaklaşık kenar uzunluğu
+
+
+def cevir(x, y, takim):
+    """Kırmızı takımın konumunu, üssü sol altta ve koridorlar yerinde kalacak biçimde yansıtır."""
+    return (x, y) if takim == 100 else (KENAR - y, KENAR - x)
+
+
+def bolge(x, y):
+    """cevir() ile yansıtılmış konumun haritadaki adı"""
+    if max(x, y) < 4300:
+        return "kendi üssün"
+    if min(x, y) > KENAR - 4300:
+        return "rakip üs"
+    if x < 2400 or y > KENAR - 2400:
+        return "üst koridor"
+    if y < 2400 or x > KENAR - 2400:
+        return "alt koridor"
+    if abs(x - y) < 1300:
+        return "orta koridor"
+    if abs(x + y - KENAR) < 1800:
+        return "nehir"
+    return "kendi ormanın" if x + y < KENAR else "rakip orman"
+
+
+def olumler(mac, ben):
+    """Her ölümü bağlamıyla sınıflandırır (yalnızca API kaydında)."""
+    takim = {p["pid"]: p["takim"] for p in mac["oyuncular"]}
+    rol = {p["pid"]: p["rol"] for p in mac["oyuncular"]}
+    kesim = [e for e in mac["olaylar"] if e["type"] == "CHAMPION_KILL"]
+    sonuc = []
+    for e in (e for e in kesim if e["victimId"] == ben["pid"]):
+        t = e["timestamp"]
+        dusman = [i for i in [e["killerId"], *e.get("assistingParticipantIds", [])]
+                  if takim.get(i, ben["takim"]) != ben["takim"]]
+        yakin = [k for k in kesim if k is not e and abs(k["timestamp"] - t) <= 15000]
+        if len(yakin) >= 2:
+            tur = "takım savaşı"
+        elif t < 14 * 60000 and ben["rol"] != "JUNGLE" and any(rol[i] == "JUNGLE" for i in dusman):
+            tur = "gank"
+        elif len(dusman) >= 2:
+            tur = "yalnız yakalanma"
+        elif len(dusman) == 1:
+            tur = "1v1"
+        else:
+            tur = "kule/orman"
+        # Harita köşegeni: mavi üs (0,0), kırmızı üs (~15000,15000)
+        toplam = e["position"]["x"] + e["position"]["y"]
+        derin = toplam > 16500 if ben["takim"] == 100 else toplam < 13500
+        yer = cevir(e["position"]["x"], e["position"]["y"], ben["takim"])
+        bedel = []
+        for o in mac["olaylar"]:
+            if not t < o["timestamp"] <= t + 60000:
+                continue
+            if o["type"] == "ELITE_MONSTER_KILL" and o.get("killerTeamId") not in (0, ben["takim"]):
+                bedel.append({"DRAGON": "ejder", "BARON_NASHOR": "Baron", "RIFTHERALD": "Alamet"}
+                             .get(o["monsterType"], o["monsterType"].lower()))
+            if o["type"] == "BUILDING_KILL" and o["teamId"] == ben["takim"]:
+                bedel.append("kule" if o["buildingType"] == "TOWER_BUILDING" else "inhibitör")
+        sonuc.append({"zaman": saat(t), "tur": tur, "dusman": len(dusman), "derin": derin, "bedel": bedel,
+                      "dk": t / 60000, "yer": yer, "bolge": bolge(*yer)})
+    return sonuc
+
+
+def incele(mac, ben):
+    """Bir maçın ölçümleri ve tetiklenen hata kodları -> kanıt metni."""
+    dk, rol = mac["dk"], ben["rol"]
+    takim = [p for p in mac["oyuncular"] if p["takim"] == ben["takim"]]
+    rakip = next((p for p in mac["oyuncular"] if p["takim"] != ben["takim"] and p["rol"] == rol), None)
+    cs_h, gorus_h, kontrol_h = HEDEF[rol]
+    kp = (ben["o"] + ben["a"]) / max(1, sum(p["o"] for p in takim))
+    pay = ben["hasar"] / max(1, sum(p["hasar"] for p in takim))
+    cs, gorus, olu = ben["cs"] / dk, ben["gorus"] / dk, ben["olu_sn"] / 60 / dk
+    hata = {}
+    if ben["d"] / dk > 0.2:
+        hata["olum"] = f"{ben['d']} ölüm, maçın %{olu * 100:.0f}'i ölü geçti"
+    if cs < cs_h:
+        hata["cs"] = f"{cs:.1f} cs/dk (hedef {cs_h})"
+    if gorus < gorus_h:
+        hata["gorus"] = f"{gorus:.2f} görüş/dk (hedef {gorus_h})"
+    if ben["kontrol"] < kontrol_h:
+        hata["kontrol"] = f"{ben['kontrol']} kontrol totemi (hedef {kontrol_h})"
+    if kp < 0.45:
+        hata["kp"] = f"skor katılımı %{kp * 100:.0f}"
+    if rol in ("TOP", "MIDDLE", "BOTTOM") and pay < 0.18:
+        hata["hasar"] = f"takım hasarının %{pay * 100:.0f}'i"
+    if rakip and ben["altin"] < rakip["altin"] * 0.9:
+        hata["altin"] = f"rakip {rakip['sampiyon']} {rakip['altin'] - ben['altin']} altın önde bitirdi"
+    r = {"id": mac["id"], "tarih": mac["tarih"], "ben": ben, "rakip": rakip, "dk": dk, "cs": cs,
+         "gorus": gorus, "kp": kp, "hata": hata, "olumler": None, "mac": mac}
+    if mac["kaynak"] == "api":
+        r["olumler"] = o = olumler(mac, ben)
+        if rakip and len(mac["kareler"]) > 15:
+            a, b = (mac["kareler"][15][str(p["pid"])] for p in (ben, rakip))
+            r["fark15"] = [x - y for x, y in zip(a, b)]
+            if r["fark15"][0] < -500:
+                hata["erken"] = f"15. dk'da {-r['fark15'][0]} altın geride"
+        for kod, sec in (("1v1", [x for x in o if x["tur"] == "1v1"]),
+                         ("yakalanma", [x for x in o if x["tur"] == "yalnız yakalanma"]),
+                         ("gank", [x for x in o if x["tur"] == "gank"]),
+                         ("bedel", [x for x in o if x["bedel"]])):
+            if len(sec) >= 2:
+                hata[kod] = f"{len(sec)} kez ({', '.join(x['zaman'] for x in sec)})"
+    return r
+
+
+def mac_notlari(mac):
+    """{oyuncu sırası: 0-10 not}. Herkes yalnızca aynı roldeki rakibiyle kıyaslanır; 5 başa baş demektir.
+    Lig ya da MMR tahmini değildir, o maçtaki sayıların özetidir."""
+    hepsi, sonuc = mac["oyuncular"], {}
+    oldurme = {t: max(1, sum(p["o"] for p in hepsi if p["takim"] == t)) for t in (100, 200)}
+    olcu = [(3, lambda p: (p["o"] + p["a"] + 1) / (p["d"] + 1)), (2, lambda p: p["hasar"]), (2, lambda p: p["altin"]),
+            (1, lambda p: (p["o"] + p["a"]) / oldurme[p["takim"]]), (1, lambda p: p["gorus"])]
+    for i, p in enumerate(hepsi):
+        r = next((x for x in hepsi if x["takim"] != p["takim"] and x["rol"] == p["rol"]), None)
+        if not r or p["rol"] not in HEDEF:
+            continue
+        # Destekte görüş, diğer rollerde CS ağır basar
+        ol = olcu + ([(2, lambda p: p["gorus"])] if p["rol"] == "UTILITY" else [(1, lambda p: p["cs"])])
+        pay = sum(a * (f(p) / (f(p) + f(r)) if f(p) + f(r) else 0.5) for a, f in ol) / sum(a for a, _ in ol)
+        sonuc[i] = round(min(10, max(0, 5 + (pay - 0.5) * 20)), 1)
+    return sonuc
+
+
+def takim_ozeti(mac):
+    """{takım: {öldürme, altın, hasar, kule, ejder, baron}}"""
+    t = {k: {"oldurme": 0, "altin": 0, "hasar": 0, "kule": 0, "ejder": 0, "baron": 0} for k in (100, 200)}
+    for p in mac["oyuncular"]:
+        t[p["takim"]]["oldurme"] += p["o"]
+        t[p["takim"]]["altin"] += p["altin"]
+        t[p["takim"]]["hasar"] += p["hasar"]
+    for e in mac["olaylar"]:
+        if e["type"] == "BUILDING_KILL" and e["buildingType"] == "TOWER_BUILDING":
+            t[300 - e["teamId"]]["kule"] += 1  # teamId kulesini kaybeden takımdır
+        elif e["type"] == "ELITE_MONSTER_KILL" and e.get("killerTeamId") in t:
+            ad = {"DRAGON": "ejder", "BARON_NASHOR": "baron"}.get(e["monsterType"])
+            if ad:
+                t[e["killerTeamId"]][ad] += 1
+    return t
+
+
+def rozetler(r):
+    """Maçta iyi yaptıkların; herkes o maçtaki on oyuncuyla kıyaslanır."""
+    b, hepsi = r["ben"], r["mac"]["oyuncular"]
+    kda = lambda p: (p["o"] + p["a"]) / max(1, p["d"])
+    enler = lambda f, grup: f(b) > 0 and f(b) == max(map(f, grup))
+    return [ad for ad, var in (
+        ("Hiç ölmedin", b["d"] == 0),
+        ("Koridoru kazandın", b["rol"] != "JUNGLE" and r.get("fark15", [0])[0] >= 500),
+        ("Ormanda öndeydin", b["rol"] == "JUNGLE" and r.get("fark15", [0])[0] >= 500),
+        ("En çok hasar", enler(lambda p: p["hasar"], hepsi)),
+        ("En çok CS", enler(lambda p: p["cs"], hepsi)),
+        ("En iyi görüş", enler(lambda p: p["gorus"], hepsi)),
+        ("Takımın en iyi KDA'sı", enler(kda, [p for p in hepsi if p["takim"] == b["takim"]]))) if var]
+
+
+COZUM = {
+    "olum": ("Çok ölüyorsun", "İlk hedef maç başına en fazla 5 ölüm. Bire bir dövüşe girmeden önce can, seviye ve eşya farkına bak; her ölümden sonra \"hangi bilgi eksikti?\" diye sor."),
+    "1v1": ("Bire bir dövüşleri kaybediyorsun", "Dövüşten önce can, seviye ve eşya farkına bak. Aynı rakibe bir kez öldüysen, eşya alana kadar yalnızca CS topla."),
+    "yakalanma": ("Yalnız yakalanıyorsun", "Koridor evresi bitince görüşsüz alana tek başına girme; yan koridoru ancak rakiplerin yeri belliyse it."),
+    "gank": ("Gank'lere düşüyorsun", "2:45-3:30 arası ilk gank penceresi: koridoru ittiysen önce nehre totem koy, rakip ormancı görünmüyorsa geri çekil."),
+    "bedel": ("Ölümlerin hedef kaybettiriyor", "Ejder/Baron çıkmadan 60 sn önce riskli dövüşü bırak, üsse dönüp totemle hedefe erken git."),
+    "erken": ("Erken oyunda geri düşüyorsun", "Kötü eşleşmede takas değil CS ve deneyim öncelikli; dalgayı kulene yakın dondur, dönüşü dalga rakip kuleye çarpınca yap."),
+    "cs": ("CS'in düşük", "Her gün 10 dk alıştırma aracında son vuruş; maçta dövüş sonrası ilk iş en yakın dalga ya da kamp."),
+    "gorus": ("Görüş katkın düşük", "Totem hakkın dolu beklemesin; her üs dönüşünde bir totem, 9. seviyeden sonra uygunsa uzak görüş/süpürücü."),
+    "kontrol": ("Kontrol totemi almıyorsun", "Her üs dönüşünde 75 altını ayır; bir tanesi hep sıradaki hedefin yakınında dursun."),
+    "kp": ("Takım dövüşlerinden uzaksın", "Dalgayı ittikten sonra haritaya bak: ejder/Alamet öncesi takıma doğru hareket et."),
+    "hasar": ("Hasar katkın düşük", "Dövüşe geç ya da yanlış açıdan giriyor olabilirsin; tank oynuyorsan bu maddeyi önemseme."),
+    "altin": ("Rakibinin gerisinde kalıyorsun", "Ölüm ve kaçan dalga toplamına bak; geri düştüğünde bire bir yerine güvenli kaynak topla."),
+}
+
+
+CIZELGE = {"1v1", "yakalanma", "gank", "bedel", "erken"}  # yalnızca API kaydında ölçülebilen hatalar
+
+
+def ciftler(sonuc):
+    """(oyuncu incelemesi, rol rakibi incelemesi); yalnızca API maçları."""
+    return [(x, incele(x["mac"], x["rakip"])) for x in sonuc if x["olumler"] is not None and x["rakip"]]
+
+
+def kiyas_veri(r):
+    """Oyuncu ve rol rakipleri: [(ölçüm, sen, rakip)], [(rol, maç, galibiyet, ölüm, 15. dk altın farkı)]"""
+    if not r:
+        return [], []
+    olc = [("Ölüm/maç", lambda x: x["ben"]["d"]), ("CS/dk", lambda x: x["cs"]),
+           ("Görüş/dk", lambda x: x["gorus"]), ("Kontrol totemi/maç", lambda x: x["ben"]["kontrol"]),
+           ("14. dk öncesi ölüm/maç", lambda x: sum(int(o["zaman"].split(":")[0]) < 14 for o in x["olumler"])),
+           ("1v1 ölüm/maç", lambda x: sum(o["tur"] == "1v1" for o in x["olumler"])),
+           ("Yalnız yakalanma/maç", lambda x: sum(o["tur"] == "yalnız yakalanma" for o in x["olumler"])),
+           ("Rakip yarı sahada ölüm/maç", lambda x: sum(o["derin"] for o in x["olumler"]))]
+    olcumler = [(ad, sum(f(a) for a, _ in r) / len(r), sum(f(b) for _, b in r) / len(r)) for ad, f in olc]
+    roller = []
+    for rol, ad in ROL.items():
+        g = [a for a, _ in r if a["ben"]["rol"] == rol]
+        f15 = [a["fark15"][0] for a in g if "fark15" in a]
+        if g:
+            roller.append((ad, len(g), sum(a["ben"]["kazandi"] for a in g), sum(a["ben"]["d"] for a in g) / len(g),
+                           sum(f15) / len(f15) if f15 else 0))
+    return olcumler, roller
+
+
+def kiyas(sonuc):
+    r = ciftler(sonuc)
+    olcumler, roller = kiyas_veri(r)
+    if not r:
+        return []
+    return [f"## Sen ve rol rakiplerin ({len(r)} maç)", "", "| Ölçüm | Sen | Rakip |", "|---|---|---|",
+            *(f"| {ad} | {a:.2f} | {b:.2f} |" for ad, a, b in olcumler),
+            "", "| Rol | Maç | Galibiyet | Ölüm/maç | 15. dk altın farkı |", "|---|---|---|---|---|",
+            *(f"| {ad} | {n} | {g} | {o:.1f} | {f:+.0f} |" for ad, n, g, o, f in roller), ""]
+
+
+def oncelikler(r):
+    """Hataları, rakiplerden ne kadar sık yapıldığına göre sıralar: [(kod, sen, rakip)]"""
+    sen = Counter(h for a, _ in r for h in a["hata"])
+    rakip = Counter(h for _, b in r for h in b["hata"])
+    return sorted(((k, n, rakip[k]) for k, n in sen.items() if n > rakip[k] and n >= 2),
+                  key=lambda x: x[2] - x[1])
+
+
+def gelisim(r, kod, son=10):
+    """Hatanın son maçlardaki ve daha önceki sıklığı: (son maçlarda kaç kez, önceden aynı sayıda maçta kaç kez, yön).
+    Daha önce de en az `son` maç yoksa None. Yön yalnızca fark en az 2 maçsa söylenir."""
+    if len(r) < 2 * son:
+        return None
+    var = [kod in a["hata"] for a, _ in r]
+    yeni, eski = sum(var[:son]), sum(var[son:]) / (len(var) - son) * son
+    return yeni, eski, "azalıyor" if eski - yeni >= 2 else "artıyor" if yeni - eski >= 2 else "aynı"
+
+
+def yukle(adet, kimlik=None):
+    """Oyuncunun (verilmezse program sahibinin) kayıtlı maçlarının incelemeleri, yeniden eskiye."""
+    kimlik = (kimlik or ayarlar()["RIOT_ID"]).lower()
+    ad, etiket = kimlik.split("#")
+    puuid = bilinenler().get(kimlik, {}).get("puuid")  # adını değiştirenlerin eski maçları için
+    sonuc = []
+    for yol in VERI.glob("*.json"):
+        metin = yol.read_text(encoding="utf-8")
+        if ad not in metin.lower() and not (puuid and puuid in metin):  # başka oyuncuların maçlarını çözmeden geç
+            continue
+        mac = json.loads(metin)
+        ben = next((p for p in mac["oyuncular"] if (p["ad"].lower(), p["etiket"].lower()) == (ad, etiket)
+                    or puuid and p.get("puuid") == puuid), None)
+        if ben and ben["rol"] in HEDEF and mac["dk"] >= 10:  # remake ve özel modlar hariç
+            sonuc.append(incele(mac, ben))
+    return sorted(sonuc, key=lambda r: -r["tarih"])[:adet]
+
+
+def rapor(adet):
+    sonuc = yukle(adet)
+    if not sonuc:
+        raise Hata("Analiz edilecek maç yok. Önce 'replay' ya da 'api' komutunu çalıştır.")
+    n = len(sonuc)
+    c = [f"# LoL Koçu: son {n} maç", "",
+         f"{sum(r['ben']['kazandi'] for r in sonuc)} galibiyet, {sum(not r['ben']['kazandi'] for r in sonuc)} mağlubiyet. "
+         "Eşikler kaba hedeflerdir; rol ve şampiyona göre yorumla.", "", *kiyas(sonuc), "## En sık tekrar eden hatalar", ""]
+    for kod, k in Counter(h for r in sonuc for h in r["hata"]).most_common():
+        # Zaman çizelgesi gerektiren hatalar yalnızca API maçları üzerinden oranlanır
+        payda = sum(r["olumler"] is not None for r in sonuc) if kod in CIZELGE else n
+        baslik, cozum = COZUM[kod]
+        c += [f"### {baslik} ({k}/{payda} maç)", "", f"**Düzeltme:** {cozum}", ""]
+        c += [f"- {r['ben']['sampiyon']} ({r['id']}): {r['hata'][kod]}" for r in sonuc if kod in r["hata"]] + [""]
+    c += ["## Maçlar", "", "| Tarih | Sonuç | Rol | Şampiyon | Rakip | K/D/A | CS/dk | Görüş/dk | Katılım |",
+          "|---|---|---|---|---|---|---|---|---|"]
+    for r in sonuc:
+        b = r["ben"]
+        c.append(f"| {datetime.fromtimestamp(r['tarih']):%d.%m.%Y} | {'G' if b['kazandi'] else 'M'} | {ROL[b['rol']]} | "
+                 f"{b['sampiyon']} | {r['rakip']['sampiyon'] if r['rakip'] else '-'} | {b['o']}/{b['d']}/{b['a']} | "
+                 f"{r['cs']:.1f} | {r['gorus']:.2f} | %{r['kp'] * 100:.0f} |")
+    c += ["", "## İzlenecek ölüm anları", ""]
+    cizelgeli = [r for r in sonuc if r["olumler"] is not None]
+    if not cizelgeli:
+        c.append("Bu maçlarda zaman çizelgesi yok; ölüm anları için `api` komutu gerekiyor.")
+    for r in cizelgeli:
+        c += [f"### {r['ben']['sampiyon']} ({r['id']})", ""]
+        c += [f"- **{o['zaman']}** {o['tur']}, {o['dusman']} rakip{', rakip yarı sahada' if o['derin'] else ''}"
+              f"{'; ardından kaybedilen: ' + ', '.join(o['bedel']) if o['bedel'] else ''}" for o in r["olumler"]] + [""]
+    (KOK / "rapor.md").write_text("\n".join(c) + "\n", encoding="utf-8")
+    print("rapor.md yazıldı:", n, "maç")
+
+
+# --- Video -----------------------------------------------------------------
+
+def kare(video, bas, sure):
+    """Aralığı 12 karelik 3x4 tabloya döker; Claude bu görüntüyü inceler."""
+    (KOK / "kareler").mkdir(exist_ok=True)
+    cikti = KOK / "kareler" / f"{Path(video).stem}_{bas}s.jpg"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", str(bas), "-t", str(sure), "-i", video, "-vf",
+                    f"fps=12/{sure},scale=960:-2,tile=3x4", "-frames:v", "1", "-q:v", "3", str(cikti)], check=True)
+    print(cikti)
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+    try:
+        match sys.argv[1:]:
+            case ["replay"]: replay_topla()
+            case ["api"]: api_topla(20)
+            case ["api", adet]: api_topla(int(adet))
+            case ["rapor"]: rapor(20)
+            case ["rapor", adet]: rapor(int(adet))
+            case ["kare", video, bas, sure]: kare(video, float(bas), float(sure))
+            case _: sys.exit(__doc__)
+    except Hata as e:
+        sys.exit(str(e))

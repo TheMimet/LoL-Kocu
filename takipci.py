@@ -1,0 +1,120 @@
+"""Arka plan takipçisi: LoL istemcisi açılınca LoL Koçu'nu açar, maç bitince yeni maçları indirir.
+
+Yalnızca çalışan programların adına bakar; istemciye ve oyuna bağlanmaz.
+"""
+import ctypes
+import socket
+import subprocess
+import sys
+import time
+from ctypes import wintypes
+from datetime import datetime
+
+import guncelleme
+import lolkoc
+import uygulama
+
+ISTEMCI, OYUN = "leagueclientux.exe", "league of legends.exe"
+KILIT_PORT = 47654
+DENEME = (60, 180, 420)  # maç bitiminden kaç saniye sonra yeni maça bakılacağı
+
+
+class Surec(ctypes.Structure):
+    _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("pid", wintypes.DWORD),
+                ("heap", ctypes.c_size_t), ("module", wintypes.DWORD), ("threads", wintypes.DWORD),
+                ("parent", wintypes.DWORD), ("pri", wintypes.LONG), ("flags", wintypes.DWORD),
+                ("ad", wintypes.WCHAR * 260)]
+
+
+def calisanlar():
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    for f in (k.Process32FirstW, k.Process32NextW):
+        f.argtypes = [wintypes.HANDLE, ctypes.POINTER(Surec)]
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+    liste, s = k.CreateToolhelp32Snapshot(2, 0), Surec(dwSize=ctypes.sizeof(Surec))
+    adlar, var = set(), k.Process32FirstW(liste, ctypes.byref(s))
+    while var:
+        adlar.add(s.ad.lower())
+        var = k.Process32NextW(liste, ctypes.byref(s))
+    k.CloseHandle(liste)
+    return adlar
+
+
+class Takip:
+    """Program listesindeki değişimleri 'ac' ve 'indir' işlerine çevirir."""
+    def __init__(self):
+        self.istemci = self.oyun = False
+        self.bekleyen = []
+
+    def adim(self, adlar, simdi):
+        isler = []
+        istemci, oyun = ISTEMCI in adlar, OYUN in adlar
+        if istemci and not self.istemci:
+            isler.append("ac")
+        if self.oyun and not oyun:
+            self.bekleyen = [simdi + s for s in DENEME]
+        self.istemci, self.oyun = istemci, oyun
+        if self.bekleyen and simdi >= self.bekleyen[0]:
+            self.bekleyen.pop(0)
+            isler.append("indir")
+        return isler
+
+
+def yaz(mesaj):
+    dosya = lolkoc.KOK / "takipci.log"
+    eski = dosya.read_text(encoding="utf-8").splitlines()[-199:] if dosya.exists() else []
+    dosya.write_text("\n".join([*eski, f"{datetime.now():%d.%m.%Y %H:%M:%S} {mesaj}"]) + "\n", encoding="utf-8")
+
+
+def ac(betik, *ek):
+    """Kurulu programda tek exe vardır, geliştirirken betikler doğrudan çalışır."""
+    komut = [sys.executable, *(["takipci"] if betik == "takipci.py" else [])] if lolkoc.PAKET else [sys.executable, str(lolkoc.KOD / betik)]
+    subprocess.Popen([*komut, *ek], cwd=lolkoc.KOK)
+
+
+def program_acik():
+    with socket.socket() as s:
+        s.settimeout(1)
+        return s.connect_ex(("127.0.0.1", uygulama.PORT)) == 0
+
+
+def calistir():
+    kilit = socket.socket()
+    try:
+        kilit.bind(("127.0.0.1", KILIT_PORT))
+    except OSError:
+        return  # takipçi zaten çalışıyor
+    yaz(f"takipçi başladı ({guncelleme.SURUM})")
+    guncelleme.baslat()
+    takip = Takip()
+    takip.istemci = "--devam" in sys.argv  # yeniden başlarken kullanıcının kapattığı pencereyi açma
+    while True:
+        if uygulama.kod_ani() != uygulama.SURUM and not takip.bekleyen:  # program güncellendi: yeni kodla yeniden başla
+            kilit.close()
+            ac("takipci.py", "--devam")
+            return
+        adlar = calisanlar()
+        if guncelleme.HAZIR and not takip.bekleyen and not {ISTEMCI, OYUN} & adlar and not program_acik():
+            try:
+                if guncelleme.kendiliginden():
+                    yaz(f"{guncelleme.HAZIR['surum']} sürümü kuruluyor")
+            except (lolkoc.Hata, OSError) as e:
+                yaz(f"güncelleme olmadı: {e}")
+        for i in takip.adim(adlar, time.time()):
+            try:
+                if i == "ac" and not program_acik():
+                    ac("uygulama.py", "--once")
+                    yaz("LoL açıldı, program başlatıldı")
+                elif i == "indir":
+                    yeni = lolkoc.api_topla(10)
+                    yaz(f"maç sonrası: {yeni} yeni maç")
+                    if yeni:
+                        takip.bekleyen = []
+            except (lolkoc.Hata, OSError) as e:
+                yaz(f"olmadı: {e}")
+        time.sleep(4)
+
+
+if __name__ == "__main__":
+    calistir()

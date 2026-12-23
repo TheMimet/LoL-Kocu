@@ -1,0 +1,72 @@
+"""Bilgi tabanını Riot'un güncel verisiyle doğrular (ilk çalıştırmada internet gerekir)."""
+import unittest
+
+import lolkoc
+import oneri
+from bilgi import ETIKET, HAVUZ, IPUCU, RAKIP
+
+
+class BilgiTabani(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.veri = oneri.oyun_verisi()
+
+    def test_rakip_tahmini(self):
+        t = oneri.rakip_tahmin
+        self.assertEqual(t("MIDDLE", ["Orianna"]), "Orianna")
+        self.assertEqual(t("MIDDLE", ["Zed"]), "")       # ormanda da oynanıyor: emin değil
+        self.assertEqual(t("TOP", ["Zed"]), "")          # üst rakip henüz belli değil
+        self.assertEqual(t("", ["Zed"]), "")             # ARAM: rol yok
+        self.assertEqual(t("MIDDLE", []), "")
+        takim = ["Darius", "LeeSin", "Orianna", "Jinx", "Thresh"]
+        self.assertEqual([t(r, takim) for r in ("TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY")], takim)
+
+    def test_butun_roller_var(self):
+        for sozluk in (HAVUZ, RAKIP, IPUCU):
+            self.assertEqual(set(sozluk), set(lolkoc.ROL))
+
+    def test_alt_koridorda_diger_rakibin_notu_bulunur(self):
+        self.assertTrue(oneri.oner("BOTTOM", "Blitzcrank", [], self.veri)["bilinen"])
+        self.assertFalse(oneri.oner("JUNGLE", "Blitzcrank", [], self.veri)["bilinen"])
+
+    def test_sampiyon_ve_etiketler_gecerli(self):
+        for rol in HAVUZ:
+            self.assertLessEqual({*HAVUZ[rol], *RAKIP[rol]}, set(self.veri["sampiyon"]))
+            for ad, (etiket, _) in RAKIP[rol].items():
+                self.assertLessEqual(set(etiket.split()), set(ETIKET), ad)
+            for b in HAVUZ[rol].values():
+                self.assertLessEqual({*b["iyi"], *b["kotu"], *IPUCU[rol]}, set(ETIKET))
+
+    def test_butun_run_sayfalari_guncel_yamada_gecerli(self):
+        for rol in HAVUZ:
+            for ad, b in HAVUZ[rol].items():
+                for s in b["sayfa"]:
+                    for e in ([], ["menzil"]):
+                        self.assertIsNotNone(oneri.sayfa_coz(s, e, self.veri), (ad, s))
+                        ana, yan, runler = oneri.sayfa_coz(s, e, self.veri, ad)["istemci"]
+                        self.assertEqual((len(runler), len(set(runler[:6]))), (9, 6))
+
+    def test_gecersiz_sayfa_elenir(self):
+        bozuk = ("x", "", "Precision", "Conqueror Triumph LegendAlacrity YokBoyle", "Resolve", "Conditioning Overgrowth")
+        ayni_sira = ("x", "", "Precision", "Conqueror Triumph LegendAlacrity LastStand", "Resolve", "Conditioning BonePlating")
+        for s in (bozuk, ayni_sira):
+            self.assertIsNone(oneri.sayfa_coz(s, [], self.veri))
+
+    def test_her_rakipte_uc_secenek(self):
+        for rol in HAVUZ:
+            for rakip in ["", *self.veri["sampiyon"]]:
+                v = oneri.oner(rol, rakip, [], self.veri)
+                self.assertEqual(len(v["secenekler"]), 3, rakip)
+                self.assertTrue(all(len(s["sayfalar"]) == 2 for s in v["secenekler"]))
+
+    def test_eslesme_siralamayi_etkiler(self):
+        ilk = lambda rol, r: oneri.oner(rol, r, [], self.veri)["secenekler"][0]["ad"]
+        self.assertEqual(ilk("JUNGLE", "MasterYi"), "Amumu")
+        self.assertEqual(ilk("TOP", "Chogath"), "Gwen")
+        self.assertIn(ilk("TOP", ""), {"Shen", "Malphite"})
+        darius = oneri.oner("TOP", "Darius", [], self.veri)
+        self.assertEqual(darius["secenekler"][0]["sayfalar"][0]["ad"], "Güvenli")
+
+
+if __name__ == "__main__":
+    unittest.main()

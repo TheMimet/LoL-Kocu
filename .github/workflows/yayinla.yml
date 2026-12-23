@@ -1,0 +1,31 @@
+name: Yayınla
+# main'e gönderilince testler çalışır ve kurulum dosyası derlenir. guncelleme.py içindeki
+# SURUM için henüz yayın yoksa Release açılır; kurulu programlar onu kendiliğinden alır.
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+concurrency: yayinla
+jobs:
+  yayinla:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest
+      - run: node --test araci/worker.test.mjs
+      - run: python -m pip install pyinstaller==6.22.3
+      - shell: pwsh
+        run: ./paketle.ps1
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          grep -q '^ARACI = "https://' lolkoc.py || { echo "Ortak sunucu adresi yok, yayınlanmadı"; exit 0; }
+          surum=$(sed -n 's/^SURUM = "\(.*\)"$/\1/p' guncelleme.py | tr -d '\r')
+          gh release view "v$surum" >/dev/null 2>&1 && { echo "v$surum zaten yayında"; exit 0; }
+          gh release create "v$surum" cikti/LoL-Kocu-Kurulum-$surum.exe --target "$GITHUB_SHA" --title "LoL Koçu $surum" --generate-notes

@@ -1,0 +1,196 @@
+"""Riot API biçiminde uydurma bir maçla zaman çizelgesi analizini doğrular: py -m unittest"""
+import tempfile
+import unittest
+import urllib.error
+from pathlib import Path
+from unittest import mock
+
+import lolkoc
+
+ROLLER = ["TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY"]
+
+
+def ham_oyuncu(i):
+    return {"participantId": i + 1, "riotIdGameName": f"o{i}", "riotIdTagline": "T1", "championName": f"S{i}",
+            "teamId": 100 if i < 5 else 200, "teamPosition": ROLLER[i % 5], "kills": 2, "deaths": 4, "assists": 3,
+            "totalMinionsKilled": 200, "neutralMinionsKilled": 10, "visionScore": 30, "visionWardsBoughtInGame": 2,
+            "goldEarned": 12000, "totalDamageDealtToChampions": 20000, "totalTimeSpentDead": 90, "win": i < 5}
+
+
+def kesim(sn, kurban, katil, yardim=(), xy=(5000, 5000)):
+    return {"type": "CHAMPION_KILL", "timestamp": sn * 1000, "victimId": kurban, "killerId": katil,
+            "assistingParticipantIds": list(yardim), "position": {"x": xy[0], "y": xy[1]}}
+
+
+def mac_kur(olaylar):
+    # Oyuncu 1'in (üst) altını her dakika rakibi 6'dan 50 geride
+    kareler = [{"events": [], "participantFrames": {
+        str(p): {"totalGold": 400 * dk - (50 * dk if p == 1 else 0), "xp": 0, "minionsKilled": 0,
+                 "jungleMinionsKilled": 0} for p in range(1, 11)}} for dk in range(31)]
+    kareler[0]["events"] = olaylar
+    mac = {"metadata": {"matchId": "EUW1_1"}, "info": {"gameStartTimestamp": 0, "gameDuration": 1800,
+           "participants": [ham_oyuncu(i) for i in range(10)]}}
+    return lolkoc.api_mac(mac, {"info": {"frames": kareler}})
+
+
+class Analiz(unittest.TestCase):
+    def test_olum_siniflari_ve_bedel(self):
+        mac = mac_kur([
+            kesim(200, 1, 6, [7]),                               # ormancı 14. dk öncesi -> gank
+            kesim(600, 1, 6, xy=(12000, 12000)),                 # tek rakip, rakip saha -> 1v1
+            {"type": "BUILDING_KILL", "timestamp": 640000, "teamId": 100, "buildingType": "TOWER_BUILDING"},
+            kesim(1200, 1, 8, [9]),                              # yalnız yakalanma
+            {"type": "ELITE_MONSTER_KILL", "timestamp": 1230000, "killerTeamId": 200, "monsterType": "DRAGON"},
+            kesim(1500, 1, 8, [9]), kesim(1505, 2, 8), kesim(1508, 7, 3),  # takım savaşı
+            {"type": "ELITE_MONSTER_KILL", "timestamp": 1510000, "killerTeamId": 100, "monsterType": "DRAGON"},
+            kesim(1700, 1, 0)])                                  # şampiyon değil
+        r = lolkoc.incele(mac, mac["oyuncular"][0])
+        self.assertEqual([o["tur"] for o in r["olumler"]],
+                         ["gank", "1v1", "yalnız yakalanma", "takım savaşı", "kule/orman"])
+        self.assertEqual([o["bedel"] for o in r["olumler"]], [[], ["kule"], ["ejder"], [], []])
+        self.assertEqual([o["derin"] for o in r["olumler"]], [False, True, False, False, False])
+        self.assertEqual(r["olumler"][0]["zaman"], "3:20")
+        self.assertEqual(r["fark15"][0], -750)
+        self.assertIn("erken", r["hata"])
+        self.assertIn("bedel", r["hata"])
+        self.assertNotIn("gank", r["hata"])
+
+    def test_kirmizi_takim_yarisi_ters(self):
+        mac = mac_kur([kesim(1200, 6, 1, xy=(2000, 2000))])
+        self.assertTrue(lolkoc.incele(mac, mac["oyuncular"][5])["olumler"][0]["derin"])
+
+
+class Harita(unittest.TestCase):
+    def test_bolgeler_iki_takimda_ayni(self):
+        for yer, ad in (((1000, 1000), "kendi üssün"), ((14000, 14000), "rakip üs"), ((1500, 9000), "üst koridor"), ((9000, 1200), "alt koridor"),
+                        ((7400, 7400), "orta koridor"), ((9866, 4414), "nehir"), ((5007, 10471), "nehir"),
+                        ((3800, 7900), "kendi ormanın"), ((11100, 7000), "rakip orman")):
+            self.assertEqual(lolkoc.bolge(*lolkoc.cevir(*yer, 100)), ad)
+        # Kırmızı takımda üs yer değiştirir, koridor ve nehir değiştirmez
+        for yer, ad in (((14000, 14000), "kendi üssün"), ((1500, 9000), "üst koridor"), ((9866, 4414), "nehir"), ((11100, 7000), "kendi ormanın")):
+            self.assertEqual(lolkoc.bolge(*lolkoc.cevir(*yer, 200)), ad)
+        self.assertEqual({"nehir", "üst koridor", "rakip orman"} - set(lolkoc.BOLGE_COZUM), set())
+
+
+class MacNotu(unittest.TestCase):
+    def test_esit_rakip_bes_alir_iyi_oynayan_yukselir(self):
+        mac = mac_kur([])
+        self.assertEqual(set(lolkoc.mac_notlari(mac).values()), {5.0})
+        mac["oyuncular"][0].update(o=10, d=1, hasar=40000)
+        n = lolkoc.mac_notlari(mac)
+        self.assertGreater(n[0], 6)
+        self.assertLess(n[5], 5)  # yalnız kendi rolündeki rakibi düşer
+        self.assertAlmostEqual(n[1], 5, delta=0.7)
+        mac["oyuncular"][5]["rol"] = ""
+        self.assertNotIn(0, lolkoc.mac_notlari(mac))
+
+    def test_takim_ozeti_kuleyi_yikan_takima_yazar(self):
+        t = lolkoc.takim_ozeti(mac_kur([{"type": "BUILDING_KILL", "timestamp": 1, "teamId": 100, "buildingType": "TOWER_BUILDING"},
+                                        {"type": "ELITE_MONSTER_KILL", "timestamp": 1, "killerTeamId": 100, "monsterType": "DRAGON"}]))
+        self.assertEqual((t[200]["kule"], t[100]["kule"], t[100]["ejder"], t[100]["oldurme"]), (1, 0, 1, 10))
+
+    def test_alisveris_ve_yetenek_sirasi(self):
+        al = lambda t, i: {"type": "ITEM_PURCHASED", "timestamp": t * 60000, "participantId": 1, "itemId": i}
+        y = lambda s, **k: {"type": "SKILL_LEVEL_UP", "timestamp": 0, "participantId": 1, "skillSlot": s, **k}
+        mac = mac_kur([al(0, 1054), al(5, 1001), {"type": "ITEM_UNDO", "timestamp": 1, "participantId": 1, "beforeId": 1001, "afterId": 0},
+                       al(6, 3111), y(1), y(3), y(4, levelUpType="EVOLVE"), y(4)])
+        self.assertEqual((mac["alisveris"], mac["yetenek"]), ({"1": [[0, 1054], [6, 3111]]}, {"1": "QER"}))
+
+
+class Gelisim(unittest.TestCase):
+    def test_yon(self):
+        r = lambda *var: [({"hata": {"1v1": ""} if v else {}}, None) for v in var]
+        self.assertIsNone(lolkoc.gelisim(r(*[1] * 19), "1v1"))
+        self.assertEqual(lolkoc.gelisim(r(*[0] * 10, *[1] * 10), "1v1"), (0, 10, "azalıyor"))
+        self.assertEqual(lolkoc.gelisim(r(*[1] * 10, *[0] * 10), "1v1"), (10, 0, "artıyor"))
+        self.assertEqual(lolkoc.gelisim(r(*[1] * 5, *[0] * 5, *[1] * 4, *[0] * 6), "1v1")[2], "aynı")
+
+
+class OyuncuArama(unittest.TestCase):
+    def setUp(self):
+        gecici = tempfile.TemporaryDirectory()
+        self.addCleanup(gecici.cleanup)
+        kok = Path(gecici.name)
+        (kok / ".env").write_text("RIOT_ID=o0#T1\nRIOT_API_KEY=x\n", encoding="utf-8")
+        for ad, deger in (("KOK", kok), ("VERI", kok / "veri")):
+            y = mock.patch.object(lolkoc, ad, deger)
+            y.start()
+            self.addCleanup(y.stop)
+        self.istekler, self.lp, self.kuyruk = [], 51, 420
+
+    def riot(self, yol, anahtar, bolge="europe"):
+        """Riot API taklidi: 'yeniad#KR' oyuncusu, maçta eski adıyla (o3) görünüyor."""
+        self.istekler.append((bolge, yol))
+        if "by-riot-id" in yol:
+            if "/yok/" in yol:
+                raise urllib.error.HTTPError(yol, 404, "", {}, None)
+            return {"puuid": "P3", "gameName": "YeniAd", "tagLine": "KR"}
+        if "/region/" in yol:
+            return {"region": "kr"}
+        if "/summoner/" in yol:
+            return {"profileIconId": 7, "summonerLevel": 30}
+        if "/league/" in yol:
+            return [{"queueType": "RANKED_SOLO_5x5", "tier": "GOLD", "rank": "III", "leaguePoints": self.lp, "wins": 1, "losses": 0}]
+        if "/ids" in yol:
+            return ["EUW1_1"]
+        if yol.endswith("/timeline"):
+            return {"info": {"frames": [{"events": [], "participantFrames": {
+                str(p): {"totalGold": 0, "xp": 0, "minionsKilled": 0, "jungleMinionsKilled": 0} for p in range(1, 11)}}] * 31}}
+        return {"metadata": {"matchId": "EUW1_1"}, "info": {"gameStartTimestamp": 0, "gameDuration": 1800, "mapId": 11, "queueId": self.kuyruk,
+                "participants": [dict(ham_oyuncu(i), puuid=f"P{i}") for i in range(10)]}}
+
+    def test_baska_oyuncu_aranir(self):
+        with mock.patch.object(lolkoc, "istek", self.riot):
+            self.assertEqual(lolkoc.api_topla(20, " yeniad#kr "), 1)
+            self.assertEqual(lolkoc.api_topla(20, "yeniad#kr"), 0)
+        self.assertEqual({b for b, y in self.istekler if "/match/" in y}, {"asia"})
+        self.assertEqual(lolkoc.bilinenler()["yeniad#kr"]["kimlik"], "YeniAd#KR")
+        self.assertEqual([r["ben"]["ad"] for r in lolkoc.yukle(9, "YENIAD#kr")], ["o3"])  # puuid ile
+        self.assertEqual([r["ben"]["ad"] for r in lolkoc.yukle(9)], ["o0"])               # sahip etkilenmez
+        self.assertEqual(lolkoc.yukle(9, "kimse#yok"), [])
+
+    def test_lig_gecmisi_yalniz_degisince_buyur(self):
+        with mock.patch.object(lolkoc, "istek", self.riot):
+            for self.lp in (51, 51, 71):
+                lolkoc.api_topla(20, "yeniad#kr")
+        self.assertEqual([x[3] for x in lolkoc.lig_gecmisi("YeniAd#KR")["RANKED_SOLO_5x5"]], [51, 71])
+        self.assertEqual({b for b, y in self.istekler if "/league/" in y}, {"kr"})
+        self.assertLess(lolkoc.lig_puani("GOLD", "I", 99), lolkoc.lig_puani("PLATINUM", "IV", 0))
+        self.assertLess(lolkoc.lig_puani("DIAMOND", "I", 99), lolkoc.lig_puani("MASTER", "I", 0))
+
+    def test_baskasinin_ozel_maci_alinmaz(self):
+        self.kuyruk = 0
+        with mock.patch.object(lolkoc, "istek", self.riot):
+            self.assertEqual(lolkoc.api_topla(20, "yeniad#kr"), 0)
+            self.assertEqual(lolkoc.yukle(9, "yeniad#kr"), [])
+            self.assertEqual(lolkoc.api_topla(20), 1)
+
+    def test_eski_bicimli_kayit_yenilenir(self):
+        with mock.patch.object(lolkoc, "istek", self.riot):
+            lolkoc.api_topla(20)
+            dosya = lolkoc.VERI / "EUW1_1.json"
+            dosya.write_text(dosya.read_text(encoding="utf-8").replace('"yetenek"', '"eski"'), encoding="utf-8")
+            self.assertEqual(lolkoc.api_topla(20), 0)  # yeni maç sayılmaz
+            self.assertIn('"yetenek"', dosya.read_text(encoding="utf-8"))
+
+    def test_rozetler(self):
+        with mock.patch.object(lolkoc, "istek", self.riot):
+            lolkoc.api_topla(20)
+        r = lolkoc.yukle(1)[0]
+        r["ben"].update(d=0, hasar=99999, cs=0)
+        r["fark15"] = [600]
+        self.assertEqual(lolkoc.rozetler(r)[:3], ["Hiç ölmedin", "Koridoru kazandın", "En çok hasar"])
+        self.assertNotIn("En çok CS", lolkoc.rozetler(r))
+
+    def test_hatali_aramalar(self):
+        with mock.patch.object(lolkoc, "istek", self.riot):
+            for kimlik in ("etiketsiz", "a#", "#TR1", "a#b#c"):
+                with self.assertRaisesRegex(lolkoc.Hata, "Ad#Etiket"):
+                    lolkoc.api_topla(20, kimlik)
+            with self.assertRaisesRegex(lolkoc.Hata, "bulunamadı"):
+                lolkoc.api_topla(20, "yok#TR1")
+        self.assertEqual(lolkoc.bilinenler(), {})
+
+
+if __name__ == "__main__":
+    unittest.main()
