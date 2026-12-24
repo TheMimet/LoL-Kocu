@@ -23,7 +23,7 @@ class SunucuTesti(unittest.TestCase):
             y.start()
             self.addCleanup(y.stop)
         run = {"Precision": {"ad": "İsabet", "sira": [{}]}}
-        veri = {"yama": "1", "run": run, "id": {"Precision": 8000}, "ikon": {}, "esya": {}, "buyu": {}, "no": {"98": "Shen", "54": "Malphite", "106": "Volibear"}, "sampiyon": {a: [a, ["Tank"]] for h in oneri.HAVUZ.values() for a in h}}
+        veri = {"yama": "1", "run": run, "id": {"Precision": 8000}, "ikon": {}, "esya": {}, "fiyat": {}, "buyu": {}, "no": {"98": "Shen", "54": "Malphite", "106": "Volibear"}, "sampiyon": {a: [a, ["Tank"]] for h in oneri.HAVUZ.values() for a in h}}
         (self.kok / "oyun_verisi.json").write_text(json.dumps(veri), encoding="utf-8")
         self.s = uygulama.Sunucu(("127.0.0.1", 0), uygulama.Istek)
         threading.Thread(target=self.s.serve_forever, daemon=True).start()

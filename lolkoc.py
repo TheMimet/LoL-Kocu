@@ -335,6 +335,7 @@ def bolge(x, y):
     return "kendi ormanın" if x + y < KENAR else "rakip orman"
 
 
+uzaklik = lambda a, b: ((a["x"] - b["x"]) ** 2 + (a["y"] - b["y"]) ** 2) ** .5
 CANAVAR = {"DRAGON": "ejder", "BARON_NASHOR": "Baron", "RIFTHERALD": "Alamet"}
 
 
@@ -363,15 +364,19 @@ def olumler(mac, ben):
         toplam = e["position"]["x"] + e["position"]["y"]
         derin = toplam > 16500 if ben["takim"] == 100 else toplam < 13500
         yer = cevir(e["position"]["x"], e["position"]["y"], ben["takim"])
-        bedel = []
+        giden = []  # ölümden sonraki bir dakikada kaybedilenler: [(ad, kaç saniye sonra)]
         for o in mac["olaylar"]:
-            if not t < o["timestamp"] <= t + 60000:
+            # Üssünü savunurken ölmek kaybın nedeni sayılmaz; yapı yalnızca ölüm yerinin yakınındaysa ölümle ilişkilendirilir
+            if not t < o["timestamp"] <= t + 60000 or bolge(*yer) == "kendi üssün":
                 continue
             if o["type"] == "ELITE_MONSTER_KILL" and o.get("killerTeamId") not in (0, ben["takim"]):
-                bedel.append(CANAVAR.get(o["monsterType"], o["monsterType"].lower()))
-            if o["type"] == "BUILDING_KILL" and o["teamId"] == ben["takim"]:
-                bedel.append("kule" if o["buildingType"] == "TOWER_BUILDING" else "inhibitör")
-        sonuc.append({"zaman": saat(t), "tur": tur, "dusman": len(dusman), "derin": derin, "bedel": bedel,
+                ad = CANAVAR.get(o["monsterType"], o["monsterType"].lower())
+            elif o["type"] == "BUILDING_KILL" and o["teamId"] == ben["takim"] and uzaklik(o["position"], e["position"]) < 6000:
+                ad = "kule" if o["buildingType"] == "TOWER_BUILDING" else "inhibitör"
+            else:
+                continue
+            giden.append((ad, round((o["timestamp"] - t) / 1000)))
+        sonuc.append({"zaman": saat(t), "tur": tur, "dusman": len(dusman), "derin": derin, "bedel": [ad for ad, _ in giden], "giden": giden,
                       "dk": t / 60000, "yer": yer, "bolge": bolge(*yer)})
     return sonuc
 
@@ -389,9 +394,9 @@ def _hasar(liste, takim=None):
 
 
 def inceleme(mac, ben, olum, adet=6, isim=str):
-    """Maçın en pahalı hataları: [{zaman, tur: mekanik|makro, baslik, kanit: [...], oneri, onem}], oluş sırasıyla.
+    """Maçın en pahalı hataları: [{zaman, tur: mekanik|makro, baslik, kanit: [...], oneri, onem, olum}], oluş sırasıyla.
     Yalnızca Riot'un kaydettiği hasar, altın, konum ve olaylara dayanır; ıskalanan yetenek kayıtta yoktur.
-    isim: Riot adını ekrandaki ada çevirir."""
+    isim: Riot adını ekrandaki ada çevirir. Ölümlerin önerisi boştur, onu ders.py o anın verisinden yazar."""
     pid, takim = ben["pid"], {p["pid"]: p["takim"] for p in mac["oyuncular"]}
     kesim = [e for e in mac["olaylar"] if e["type"] == "CHAMPION_KILL"]
     benim, yerler, kareler = [e for e in kesim if e["victimId"] == pid], mac.get("yerler") or [], mac["kareler"]
@@ -411,30 +416,25 @@ def inceleme(mac, ben, olum, adet=6, isim=str):
         if o["tur"] == "1v1":
             if fark >= -300:
                 tur, onem, baslik = "mekanik", onem + 1, "Başa baş bire biri kaybettin" if fark < 500 else "Öndeyken bire bir kaybettin"
-                oneri = "Dövüşe rakibin önemli yeteneği boşa gidince gir, kendi yeteneklerin hazır değilken uzat."
             else:
-                baslik, oneri = "Gerideyken bire bir dövüştün", "Altın farkı aleyhineyken dövüşme; dalgayı kulene çek, yardım gelince dövüş."
+                baslik = "Gerideyken bire bir dövüştün"
             kanit.append(f"Seni öldürenle altın farkın {'+' if fark > 0 else '−' if fark < 0 else ''}{bin_(abs(fark))}")
         elif o["tur"] == "gank":
-            baslik, oneri = "Baskına yakalandın", "Rakip ormancı görünmüyorsa dalgayı ileri itme; nehir girişine totem koy."
+            baslik = "Baskına yakalandın"
         elif o["tur"] == "yalnız yakalanma":
             baslik = f"Tek başına {o['dusman']} kişiye yakalandın"
-            oneri = "Rakiplerin yeri belli değilken ileri çıkma; önce totem ya da takım arkadaşı."
         elif ilk:
             tur, baslik = "mekanik", "Takım savaşında ilk ölen sendin"
-            oneri = "Dövüş başlatan sen değilsen ilk kontrol yetenekleri harcanana kadar geride kal." if ben["rol"] != "TOP" else "İlk giren olacaksan takımın yakında ve yeteneklerin hazır olsun."
             onem += .5
         elif o["tur"] == "takım savaşı":
-            baslik, oneri = "Takım savaşında öldün", "Dövüş kaybedildiyse geri çekil; hayatta kalman sonraki hedefi korur."
+            baslik = "Takım savaşında öldün"
         else:
-            baslik, oneri = "Kuleye ya da ormana öldün", "Canın azken kule menzilinden ve kamplardan uzak dur."
+            baslik = "Kuleye ya da ormana öldün"
             onem += .5
         if aldi:
             kanit.append(f"{bin_(aldi)} hasar aldın, {bin_(verdi)} verdin")
             if en[1] >= aldi * .4:
                 kanit.append(f"En büyük pay: {isim(en[0][0])} {en[0][1]} (%{100 * en[1] / aldi:.0f})")
-                if tur == "mekanik" and en[0][1] in "QWER":
-                    oneri = f"Canını en çok {isim(en[0][0])} {en[0][1]} yaktı: dövüşten önce onu boşa harcat ya da menzilinden çık."
         if karsiliksiz and o["tur"] != "kule/orman":
             onem += .5
             kanit.append("Neredeyse karşılık veremedin: yeteneklerin ıskaladı, beklemedeydi ya da kontrol altındaydın")
@@ -446,9 +446,9 @@ def inceleme(mac, ben, olum, adet=6, isim=str):
             kanit.append(f"Üstünde harcanmamış yaklaşık {bin_(altin)} altın vardı")
         if o["bedel"]:
             kanit.append("Ardından giden: " + ", ".join(dict.fromkeys(o["bedel"])))
-        sonuc.append({"ms": t, "tur": tur, "baslik": baslik, "kanit": kanit, "oneri": oneri, "onem": onem})
+        sonuc.append({"ms": t, "tur": tur, "baslik": baslik, "kanit": kanit, "oneri": "", "onem": onem, "olum": True})
 
-    uzaklik = lambda a, b: ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** .5
+    uzak_mi = lambda a, b: ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** .5
     for e in mac["olaylar"]:  # takım hedef için dövüşürken uzakta kalmak
         if e["type"] != "ELITE_MONSTER_KILL" or e["monsterType"] not in CANAVAR or e.get("killerTeamId") in (0, ben["takim"]):
             continue
@@ -459,11 +459,11 @@ def inceleme(mac, ben, olum, adet=6, isim=str):
                 or any(abs(t - k["timestamp"]) <= 30000 and pid in (k["killerId"], *k.get("assistingParticipantIds", [])) for k in kesim):
             continue
         yer = (e["position"]["x"], e["position"]["y"])
-        yakin = sum(uzaklik(yerler[kare][str(i)], yer) < 3500 for i, x in takim.items() if x == ben["takim"] and i != pid and str(i) in yerler[kare])
-        uzak = uzaklik(yerler[kare][str(pid)], yer)
+        yakin = sum(uzak_mi(yerler[kare][str(i)], yer) < 3500 for i, x in takim.items() if x == ben["takim"] and i != pid and str(i) in yerler[kare])
+        uzak = uzak_mi(yerler[kare][str(pid)], yer)
         if uzak > 6000 and yakin >= 2:
             ad = CANAVAR[e["monsterType"]]
-            sonuc.append({"ms": t, "tur": "makro", "baslik": f"Takımın {ad} için oradayken sen uzaktaydın", "onem": 3 if ad == "Baron" else 2,
+            sonuc.append({"ms": t, "tur": "makro", "baslik": f"Takımın {ad} için oradayken sen uzaktaydın", "onem": 3 if ad == "Baron" else 2, "olum": False,
                           "kanit": [f"{yakin} takım arkadaşın hedefin yakınındaydı, senin konumun: {bolge(*cevir(*yerler[kare][str(pid)][:2], ben['takim']))}", f"Rakip {ad} aldı"],
                           "oneri": "Hedef çıkmadan bir dakika önce dalganı itip o tarafa yürümeye başla."})
     if ben["rol"] != "UTILITY":  # koridor evresinden sonra ne CS ne dövüş ne hedef
@@ -475,7 +475,7 @@ def inceleme(mac, ben, olum, adet=6, isim=str):
             while j + 1 < len(cs) and cs[j + 1] - cs[i] <= 3 * (j + 1 - i) and j not in olu:
                 j += 1
             if j - i >= 3:
-                sonuc.append({"ms": i * 60000, "tur": "makro", "baslik": f"{j - i} dakika neredeyse boşa geçti", "onem": .5 * (j - i),
+                sonuc.append({"ms": i * 60000, "tur": "makro", "baslik": f"{j - i} dakika neredeyse boşa geçti", "onem": .5 * (j - i), "olum": False,
                               "kanit": [f"{i}–{j}. dakikalar arasında {cs[j] - cs[i]} CS aldın; öldürme, asist ya da hedef yok"],
                               "oneri": "Hedef yokken boş kalan yan koridor dalgasını ya da kampları topla."})
             i = max(j, i + 1)

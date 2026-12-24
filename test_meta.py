@@ -69,6 +69,33 @@ class Meta(unittest.TestCase):
                 meta.indir()
                 self.assertEqual((meta.yukle()["mac"], ag.call_count), (beklenen, 1))
 
+    def test_donanim_ve_yasak(self):
+        esya = lambda total, tags=(), **k: {"gold": {"total": total}, "tags": [*tags], **k}
+        turler = meta.esya_turleri({"1001": esya(300, ["Boots"]), "3006": esya(1100, ["Boots"], depth=2, **{"from": ["1001"]}), "3172": esya(1100, ["NonbootsMovement"], depth=3, **{"from": ["3006"]}),
+                                    "1038": esya(1300), "3004": esya(2900, depth=3), "3042": esya(2900), "3031": esya(3400, depth=3), "7031": esya(3400, depth=4, **{"from": ["3031"]})})
+        self.assertEqual(turler, {3006: (3006, "bot"), 3172: (3006, "bot"), 3004: (3004, "esya"), 3042: (3004, "esya"), 3031: (3031, "esya"), 7031: (3031, "esya")})
+        yeni = mac(True) | {"yasak": [86, 999999]}
+        yeni["k"] = [[*k, [1001, 1038, 3042, 3172], [4, 12]] for k in yeni["k"]]
+        roller = meta.ozetle([mac(True)] * 30 + [yeni] * 30, self.veri["no"], turler)
+        self.assertEqual(roller["TOP"]["Garen"]["donanim"], [30, [[3004, 30]], [[3006, 30]], [[(4, 12), 30]]])
+        self.assertEqual(meta.yasaklar([mac(True), yeni], self.veri["no"]), {"yasakMac": 1, "yasak": {"Garen": 1}})
+        d = oneri.donanim(roller["TOP"]["Garen"], self.veri)
+        self.assertEqual((d["n"], d["esya"][0][0][0], d["esya"][0][1], len(d["buyu"][0][0])), (30, 3004, 1, 2))
+        self.assertEqual(oneri.donanim({}, self.veri)["n"], 0)  # eski özet
+
+    def test_ikililer(self):
+        L = meta.ikililer([mac(True)] * 30 + [mac(False)] * 20, self.veri["no"])
+        self.assertIn(["TOP", "Garen", "JUNGLE", "Annie", 50, 30], L)
+        self.assertIn(["TOP", "Darius", "UTILITY", "Annie", 50, 20], L)
+        istat = {"yama": "1.1", "mac": 50, "tarih": "2026-01-01", "roller": self.roller, "ikili": L}
+        with mock.patch.object(meta, "yukle", return_value=istat):
+            v = {x["anahtar"]: x for x in oneri.oner("TOP", "", [], self.veri, takim=["Annie"])["secenekler"]}
+            darius = oneri.oner("TOP", "", [], self.veri, ben="Darius", takim=["Annie"])["secenekler"][0]
+            sayfa = oneri.guclular("TOP", [], self.veri)["ikili"]
+        self.assertIn("Takımındaki Annie ile üst liglerde %60 kazanıyor (50 maç)", v["Garen"]["iyi"])
+        self.assertIn("Takımındaki Annie ile üst liglerde %40 kazanıyor (50 maç)", darius["kotu"])
+        self.assertEqual({x["ad"] for x in sayfa}, {"Garen"})
+
     def test_yama_gecisi(self):
         y = lambda **s: [{"yama": k[1:].replace("_", ".")} for k, n in s.items() for _ in range(n)]
         with mock.patch.object(meta, "EN_AZ_YAMA", 5):
@@ -81,7 +108,7 @@ class Meta(unittest.TestCase):
         from pathlib import Path
         for eski, beklenen in ((("1.1", 50), ("1.1", 50)), (("1.1", 2), ("1.1", 3)), (("1.0", 50), ("1.1", 3))):
             with tempfile.TemporaryDirectory() as t, mock.patch.object(lolkoc, "KOD", Path(t)), mock.patch.object(meta, "OZET", Path(t) / "meta.json"), \
-                    mock.patch.object(meta, "HAM", Path(t) / "ham.jsonl"), mock.patch.object(oneri, "oyun_verisi", return_value=self.veri), mock.patch("builtins.print"):
+                    mock.patch.object(meta, "HAM", Path(t) / "ham.jsonl"), mock.patch.object(oneri, "oyun_verisi", return_value=self.veri), mock.patch.object(oneri, "_al", return_value={"data": {}}), mock.patch("builtins.print"):
                 meta.OZET.write_text(json.dumps({"yama": eski[0], "mac": eski[1], "tarih": "2026-01-01", "roller": {}}), encoding="utf-8")
                 meta.HAM.write_text((json.dumps(mac(True)) + "\n") * 3, encoding="utf-8")
                 meta.ozet()
@@ -96,12 +123,12 @@ class Meta(unittest.TestCase):
         self.assertIsNone(oneri.meta_sayfa([10, 5, [8000, 1, 9111, 9104, 8299], *FETIH[1:]], 10, self.veri))
 
     def test_ayikla(self):
-        kisi = lambda i: {"championId": i, "teamPosition": list(lolkoc.ROL)[i % 5], "win": i < 5, "perks": {
+        kisi = lambda i: {"championId": i, "teamPosition": list(lolkoc.ROL)[i % 5], "win": i < 5, "summoner1Id": 12, "summoner2Id": 4, "roleBoundItem": 3006, **{f"item{j}": 3031 * (j < 1) for j in range(7)}, "perks": {
             "statPerks": {"offense": 5008, "flex": 5008, "defense": 5001},
             "styles": [{"style": 8000, "selections": [{"perk": x} for x in FETIH[0][1:]]}, {"style": 8400, "selections": [{"perk": 8451}, {"perk": 8444}]}]}}
-        ham = {"metadata": {"matchId": "KR_1"}, "info": {"queueId": 420, "gameDuration": 1500, "gameVersion": "16.24.7.1", "participants": [kisi(i) for i in range(10)]}}
+        ham = {"metadata": {"matchId": "KR_1"}, "info": {"queueId": 420, "gameDuration": 1500, "gameVersion": "16.24.7.1", "teams": [{"bans": [{"championId": 5}, {"championId": -1}]}], "participants": [kisi(i) for i in range(10)]}}
         m = meta.ayikla(ham)
-        self.assertEqual((m["yama"], m["k"][0]), ("16.24", [0, "TOP", 1, *map(list, FETIH)]))
+        self.assertEqual((m["yama"], m["yasak"], m["k"][0]), ("16.24", [5], [0, "TOP", 1, *map(list, FETIH), [0, 3006, 3031], [4, 12]]))
         self.assertNotIn("puuid", str(m))
         ham["info"]["gameDuration"] = 200
         self.assertIsNone(meta.ayikla(ham))

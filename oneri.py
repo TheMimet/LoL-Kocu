@@ -42,19 +42,28 @@ def oyun_verisi(yenile=False):
     """Güncel yamanın şampiyon ve rün adları; yama değişmediyse yerel kopya."""
     dosya = lolkoc.KOK / "oyun_verisi.json"
     eski = json.loads(dosya.read_text(encoding="utf-8")) if dosya.exists() else None
-    if eski and "esya" not in eski:  # eski sürümün kaydı
-        eski = None
+    if eski and "fiyat" not in eski:  # eski sürümün kaydı; internet yoksa onunla devam edilir
+        try:
+            return _oyun_indir(dosya, _al("/api/versions.json")[0])
+        except OSError:
+            if "esya" in eski and not yenile:
+                return eski
+            raise
     if eski and not yenile:
         return eski
     yama = _al("/api/versions.json")[0]
     if eski and eski["yama"] == yama:
         return eski
+    return _oyun_indir(dosya, yama)
+
+
+def _oyun_indir(dosya, yama):
     sampiyon = _al(f"/cdn/{yama}/data/tr_TR/champion.json")["data"]
     agac = _al(f"/cdn/{yama}/data/tr_TR/runesReforged.json")
     esya = _al(f"/cdn/{yama}/data/tr_TR/item.json")["data"]
     buyu = _al(f"/cdn/{yama}/data/tr_TR/summoner.json")["data"]
     veri = {"yama": yama, "sampiyon": {k: [d["name"], d["tags"]] for k, d in sampiyon.items()},
-            "esya": {k: d["name"] for k, d in esya.items()}, "buyu": {d["key"]: [d["name"], k] for k, d in buyu.items()},
+            "esya": {k: d["name"] for k, d in esya.items()}, "fiyat": {k: d["gold"]["total"] for k, d in esya.items()}, "buyu": {d["key"]: [d["name"], k] for k, d in buyu.items()},
             "no": {d["key"]: k for k, d in sampiyon.items()},
             "run": {a["key"]: {"ad": a["name"], "sira": [{r["key"]: r["name"] for r in s["runes"]} for s in a["slots"]]}
                     for a in agac},
@@ -95,6 +104,21 @@ def meta_sayfa(grup, toplam, veri):
             "istemci": [ana[0], yan[0], ana[1:] + yan[1:] + parca], "ana": bilgi(ana[0]), "anaRun": [bilgi(x) for x in ana[1:]],
             "yan": bilgi(yan[0]), "yanRun": [bilgi(x) for x in yan[1:]],
             "parca": [[PARCA[p][0], f"perk-images/StatMods/StatMods{PARCA[p][1]}Icon.png"] for p in parca]}
+
+
+def donanim(m, veri):
+    """Üst ligde en sık bitirilen eşyalar, çizmeler ve büyüler: [[ad, resim], maçların kaçta kaçında]"""
+    n, esya, bot, buyu = m.get("donanim") or (0, [], [], [])
+    ad = lambda L: [[[k, veri["esya"][str(k)]], x / n] for k, x in L if str(k) in veri["esya"]]
+    return {"n": n, "esya": ad(esya)[:6], "bot": ad(bot)[:2], "buyu": [[[veri["buyu"][str(b)] for b in ikili], x / n] for ikili, x in buyu if all(str(b) in veri["buyu"] for b in ikili)]}
+
+
+def ikilileri(rol, istat, veri):
+    """Roldeki şampiyonların ölçülmüş takım arkadaşları: (şampiyon, arkadaşın rolü, arkadaş, maç, galibiyet)"""
+    for r1, a1, r2, a2, n, g in istat.get("ikili", []):
+        for r, a, er, e in ((r1, a1, r2, a2), (r2, a2, r1, a1)):
+            if r == rol and a in veri["sampiyon"] and e in veri["sampiyon"]:
+                yield a, er, e, n, g
 
 
 def ortala(n, g, agirlik):
@@ -190,6 +214,10 @@ def oner(rol, rakip, maclar, veri, kapali=(), ben="", rakipler=(), takim=()):
     ust_lig = istat["roller"].get(rol, {})
     rol_mac = [r for r in maclar if r["ben"]["rol"] == rol]
     ustun = KARSI[rol].get(rakip, [])
+    uyum = {}  # takım arkadaşlarının seçtikleriyle birlikte oynanınca; aynı ikili iki rolde görülürse maçı çok olan
+    for a, _, e, n, g in ikilileri(rol, istat, veri):
+        if e in takim and n > uyum.get((a, e), (0, 0))[0]:
+            uyum[a, e] = n, g
 
     def kart(ad):
         b = HAVUZ[rol].get(ad) or {"iyi": {}, "kotu": {}, "plan": "", "sayfa": [KALIP[KALIP_SAMPIYON.get(ad) or KALIP_SINIF[veri["sampiyon"][ad][1][0]]]]}
@@ -217,6 +245,9 @@ def oner(rol, rakip, maclar, veri, kapali=(), ben="", rakipler=(), takim=()):
             iyi.append("Çoğu rakibe karşı rahat oynanır")
         for hedef, ek in zip((iyi, kotu), takima_gore(ad, rakipler, takim, veri)):
             hedef += ek
+        for (a, e), (n, g) in uyum.items():
+            if a == ad and abs(ortala(n, g, 50) - .5) >= .02:
+                (iyi if g * 2 > n else kotu).append(f"Takımındaki {veri['sampiyon'][e][0]} ile üst liglerde %{100 * g / n:.0f} kazanıyor ({n} maç)")
         # Koridor eşleşmesi iki kat sayılır, bu rolde hiç oynanmamış şampiyon bir geriden başlar; bu rakibe karşı kendi sonucun da eklenir
         puan = len(iyi) - len(kotu) + iyi_esles - kotu_esles + esles + genel + 100 * (ad == ben) - (bool(rol_mac) and not benim)
         kk = sum(r["ben"]["kazandi"] for r in karsi)
@@ -230,7 +261,7 @@ def oner(rol, rakip, maclar, veri, kapali=(), ben="", rakipler=(), takim=()):
         # Ölçülen sayfalar önde; elle yazılanlardan yalnızca bu şampiyona özel olanlar kalır
         sayfalar = olculen_sayfa + (sayfalar if ad in HAVUZ[rol] or not olculen_sayfa else [])
         return puan, {
-            "ad": veri["sampiyon"][ad][0], "anahtar": ad, "ustun": iyi_esles, "ust": [m["n"], m["g"]], "iyi": iyi, "kotu": kotu, "plan": b["plan"], "sayfalar": sayfalar,
+            "ad": veri["sampiyon"][ad][0], "anahtar": ad, "ustun": iyi_esles, "ust": [m["n"], m["g"]], "iyi": iyi, "kotu": kotu, "plan": b["plan"], "sayfalar": sayfalar, "donanim": donanim(m, veri),
             "mac": len(benim), "galibiyet": sum(r["ben"]["kazandi"] for r in benim),
             "karsiMac": len(karsi), "karsiGalibiyet": kk}
 
@@ -273,7 +304,7 @@ def guclular(rol, maclar, veri):
             continue
         p, hata = m["g"] / m["n"], 1.96 * (.25 / m["n"]) ** .5  # %95 güven aralığı
         iyi_zor = sorted(((e, n, g) for e, (n, g) in m["rakip"].items() if n >= 40 and e in veri["sampiyon"]), key=lambda x: -ortala(x[1], x[2], 50))
-        liste.append({"ad": ad(k), "anahtar": k, "n": m["n"], "oran": p, "hata": hata, "guc": (p - hata > .5) - (p + hata < .5), "pay": m["n"] / toplam,
+        liste.append({"ad": ad(k), "anahtar": k, "n": m["n"], "oran": p, "hata": hata, "guc": (p - hata > .5) - (p + hata < .5), "pay": m["n"] / toplam, "yasak": istat["yasak"].get(k, 0) / istat["yasakMac"] if istat.get("yasakMac") else None,
                       "iyi": [[e, ad(e), n, g] for e, n, g in iyi_zor if g * 2 > n][:3], "zor": [[e, ad(e), n, g] for e, n, g in iyi_zor[::-1] if g * 2 < n][:3],
                       "benim": benim.get(k, [0, 0])})
     liste.sort(key=lambda x: -guc(x["anahtar"]))
@@ -307,5 +338,9 @@ def guclular(rol, maclar, veri):
             neden.append(f"{ad(next(c for c in ana if veri['sampiyon'][c][1][0] == benzer))} ile aynı sınıftan, tarzı tanıdık gelir")
         if neden:
             ekle.append((guc(k) + .01 * len(kapatir) + .015 * bool(benzer), {"ad": ad(k), "anahtar": k, "neden": neden}))
+    ikili = [{"anahtar": a, "ad": ad(a), "esRol": lolkoc.ROL[er], "es": e, "esAd": ad(e), "n": n, "oran": g / n, "hata": 1.96 * (.25 / n) ** .5}
+             for a, er, e, n, g in sorted(ikilileri(rol, istat, veri), key=lambda x: -ortala(x[3], x[4], 100)) if g * 2 > n][:10]
+    for x in ikili:
+        x["guc"] = int(x["oran"] - x["hata"] > .5)
     ilk = lambda x: [v for _, v in sorted(x, key=lambda y: -y[0])[:5]]
-    return {"istat": {k: istat[k] for k in ("yama", "mac", "tarih")}, "havuz": [ad(k) for k in ana], "liste": liste, "ban": ilk(ban), "ekle": ilk(ekle)}
+    return {"istat": {k: istat[k] for k in ("yama", "mac", "tarih")}, "havuz": [ad(k) for k in ana], "liste": liste, "ikili": ikili, "ban": ilk(ban), "ekle": ilk(ekle)}

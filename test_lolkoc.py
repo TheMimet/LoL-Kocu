@@ -38,7 +38,7 @@ class Analiz(unittest.TestCase):
         mac = mac_kur([
             kesim(200, 1, 6, [7]),                               # ormancı 14. dk öncesi -> gank
             kesim(600, 1, 6, xy=(12000, 12000)),                 # tek rakip, rakip saha -> 1v1
-            {"type": "BUILDING_KILL", "timestamp": 640000, "teamId": 100, "buildingType": "TOWER_BUILDING"},
+            {"type": "BUILDING_KILL", "timestamp": 640000, "teamId": 100, "buildingType": "TOWER_BUILDING", "position": {"x": 11000, "y": 11000}},
             kesim(1200, 1, 8, [9]),                              # yalnız yakalanma
             {"type": "ELITE_MONSTER_KILL", "timestamp": 1230000, "killerTeamId": 200, "monsterType": "DRAGON"},
             kesim(1500, 1, 8, [9]), kesim(1505, 2, 8), kesim(1508, 7, 3),  # takım savaşı

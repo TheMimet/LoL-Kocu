@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import canli
+import ders
 import guncelleme
 import istemci
 import lolkoc
@@ -76,6 +77,7 @@ def durum(rol="", kimlik=""):
     etki = lolkoc.etkiler(cift)
     lp = lolkoc.mac_lp(tum, lolkoc.lig_gecmisi(kimlik or sahip))
     maclar = []
+    isim, bedel = lambda ad: bul({"sampiyon": ad})[1], {int(k): (ad, veri["fiyat"][k]) for k, ad in esya.items()} if "fiyat" in veri else {}
 
     def kisi(p, ben, puan):
         """Skor tablosu satırı"""
@@ -103,7 +105,7 @@ def durum(rol="", kimlik=""):
             "alisveris": [[dk, e, esya.get(str(e), "")] for dk, e in m.get("alisveris", {}).get(ben_no, []) if e not in SARF],
             "takimlar": lolkoc.takim_ozeti(m) if m["kaynak"] == "api" else None,
             "donum": [{**d, "sen": d["olum"].count(b["pid"]), "olum": len(d["olum"])} for d in lolkoc.donum(m, b["takim"])] if m["kaynak"] == "api" else [],
-            "inceleme": lolkoc.inceleme(m, b, r["olumler"], isim=lambda ad: bul({"sampiyon": ad})[1]) if r["olumler"] is not None else None,
+            "ders": ders.ders(r, tum, isim, bedel, lolkoc.inceleme(m, b, r["olumler"], isim=isim)) if r["olumler"] is not None else None,
             "yakan": [[bul({"sampiyon": ad})[0], bul({"sampiyon": ad})[1], y, v] for ad, y, v in lolkoc.en_cok_hasar(m, b)] if r["olumler"] else [],
             "kontrol": b["kontrol"], "fark": fark, "olumler": r["olumler"], "rakipOlum": rakip_olum.get(r["id"]),
             "hatalar": [[lolkoc.COZUM[k][0], v, lolkoc.COZUM[k][1]] for k, v in
@@ -129,10 +131,12 @@ def hedef(maclar, rol):
     """Bu maç için tek hedef: oyuncunun bu rolde (az maç varsa bütün rollerde) maça en çok mal olan hatası."""
     cift = lolkoc.ciftler(maclar)
     rolde = [c for c in cift if c[0]["ben"]["rol"] == rol]
-    cift = rolde if len(rolde) >= 8 else cift
+    if len(rolde) >= 8:
+        cift = rolde
     o = lolkoc.oncelikler(cift)
     return o and {"ad": lolkoc.COZUM[o[0][0]][0], "cozum": lolkoc.COZUM[o[0][0]][1],
-                  "son": [o[0][0] not in a["hata"] for a, _ in cift[:5]]} or None
+                  "rol": lolkoc.ROL[rol] if cift is rolde else "", "mac": len(cift), "kez": o[0][1],
+                  "son": [[a["ben"]["sampiyon"], a["ben"]["kazandi"], a["hata"].get(o[0][0])] for a, _ in cift[:5]]} or None
 
 
 def ikili_sec(ikililer, ben, o, sampiyon):

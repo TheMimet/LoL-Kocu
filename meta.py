@@ -7,6 +7,7 @@ Riot'un istek sınırı bölge başınadır: Kore ve Kuzey Amerika'dan toplandı
 Avrupa sınırına dokunmaz. Oyuncu kimliği saklanmaz. Program özeti kurulumla alır, sonra depodaki yenisini indirir.
 Depodaki özeti her gün .github/workflows/meta.yml yeniler.
 """
+import itertools
 import json
 import os
 import random
@@ -25,7 +26,10 @@ YERLER = (("kr", "asia"), ("na1", "americas"))
 ARALIK = 1.25  # saniye; sınır 120 saniyede 100 istek
 ADRES = "https://raw.githubusercontent.com/TheMimet/LoL-Kocu/main/meta.json"
 EN_AZ_SAYFA, EN_AZ_ESLESME = 10, 20
+EN_AZ_IKILI = 40
+EN_AZ_DONANIM = 20  # eşya bilgisi olan maç
 EN_AZ_YAMA = 1500  # yeni yamaya bu kadar maç birikince geçilir
+DONUSEN = {3042: 3004, 3040: 3003, 3121: 3119}  # maçta kendiliğinden dönüşen eşya -> satın alınan hali
 KIRILIM = threading.Lock()
 
 
@@ -57,7 +61,8 @@ def indir():
 
 
 def ayikla(mac):
-    """Maçtan yalnızca gerekenler: [şampiyon, rol, kazandı, [ana ağaç, 4 rün], [yan ağaç, 2 rün], [3 parça]] x10; geçersizse None"""
+    """Maçtan yalnızca gerekenler: [şampiyon, rol, kazandı, [ana ağaç, 4 rün], [yan ağaç, 2 rün], [3 parça], [eşyalar], [büyüler]] x10
+    ve yasaklananlar; geçersizse None"""
     b = mac["info"]
     if b.get("queueId") != 420 or b["gameDuration"] < 600:
         return None
@@ -66,10 +71,12 @@ def ayikla(mac):
         ana, yan = p["perks"]["styles"]
         s = p["perks"]["statPerks"]
         kisiler.append([p["championId"], p["teamPosition"], int(p["win"]), [ana["style"], *(x["perk"] for x in ana["selections"])],
-                        [yan["style"], *sorted(x["perk"] for x in yan["selections"])], [s["offense"], s["flex"], s["defense"]]])
+                        [yan["style"], *sorted(x["perk"] for x in yan["selections"])], [s["offense"], s["flex"], s["defense"]],
+                        sorted({p[f"item{i}"] for i in range(6)} | {p.get("roleBoundItem", 0)}), sorted((p["summoner1Id"], p["summoner2Id"]))])
     if sorted(k[1] for k in kisiler) != sorted([*lolkoc.ROL] * 2):
         return None
-    return {"id": mac["metadata"]["matchId"], "yama": ".".join(b["gameVersion"].split(".")[:2]), "k": kisiler}
+    return {"id": mac["metadata"]["matchId"], "yama": ".".join(b["gameVersion"].split(".")[:2]), "k": kisiler,
+            "yasak": sorted({y["championId"] for t in b["teams"] for y in t["bans"]} - {-1})}
 
 
 def topla(dakika):
@@ -107,15 +114,30 @@ def topla(dakika):
         list(havuz.map(lambda y: bolge(*y), YERLER))  # anahtar reddedilirse hata burada yükselir
 
 
-def ozetle(maclar, no):
-    """no: {şampiyon numarası: anahtar}. Rol ve şampiyon başına kazanma, rün sayfaları ve koridor eşleşmeleri."""
+def esya_turleri(esyalar):
+    """item.json -> {eşya: (asıl eşya, "esya" ya da "bot")}. Yalnız tamamlanmış eşyalar ve çizmeler; Ornn ve üst seviye çizmeler aslına bağlanır."""
+    tur = {}
+    for k, d in esyalar.items():
+        asil = DONUSEN.get(int(k), int(k))
+        bot = any("Boots" in esyalar.get(x, d)["tags"] for x in (k, *(d.get("from") or [])))  # üst seviye çizmelerin bazısında etiket yok
+        while (kaynak := esyalar.get(str(asil), d).get("from")) and len(kaynak) == 1 and esyalar.get(kaynak[0], {}).get("depth", 1) >= (2 if bot else 3):
+            asil = int(kaynak[0])
+        if bot and d.get("depth", 1) >= 2 or not bot and d["gold"]["total"] >= 2200:
+            tur[int(k)] = (asil, "bot" if bot else "esya")
+    return tur
+
+
+def ozetle(maclar, no, turler=None):
+    """no: {şampiyon numarası: anahtar}, turler: esya_turleri(). Rol ve şampiyon başına kazanma, rün sayfaları,
+    koridor eşleşmeleri ve [maç, en sık eşyalar, çizmeler, büyüler]. Eşyanın kazanma oranı yazılmaz: önde olan daha çok eşya bitirir."""
+    donanim = defaultdict(lambda: [0, Counter(), Counter(), Counter()])
     sampiyon, sayfa, esles = defaultdict(lambda: [0, 0]), {}, defaultdict(lambda: [0, 0])
     for m in maclar:
         rolde = defaultdict(list)
         for k in m["k"]:
             rolde[k[1]].append(k)
         for rol, ikisi in rolde.items():
-            for (ad, _, g, ana, yan, parca), rakip in zip(ikisi, ikisi[::-1]):
+            for (ad, _, g, ana, yan, parca, *ek), rakip in zip(ikisi, ikisi[::-1]):
                 ad, rakip = no.get(str(ad)), no.get(str(rakip[0]))
                 if not ad or not rakip:
                     continue
@@ -125,6 +147,12 @@ def ozetle(maclar, no):
                     sayac[1] += g
                 for sayac, deger in zip(grup[2:], (ana, yan, parca)):
                     sayac[tuple(deger)] += 1
+                if ek:
+                    d = donanim[rol, ad]
+                    d[0] += 1
+                    for asil, tur in {turler[e] for e in ek[0] if e in (turler or {})}:
+                        d[1 if tur == "esya" else 2][asil] += 1
+                    d[3][tuple(ek[1])] += 1
     roller = {r: {} for r in lolkoc.ROL}
     for (rol, ad), (n, g) in sampiyon.items():
         if n < EN_AZ_SAYFA:
@@ -133,10 +161,33 @@ def ozetle(maclar, no):
         gruplar = sorted((x for x in sayfa[rol, ad].values() if x[0] >= EN_AZ_SAYFA), key=lambda x: -x[0])[:5]
         roller[rol][ad] = {"n": n, "g": g, "sayfa": [[x[0], x[1], *(list(c.most_common(1)[0][0]) for c in x[2:])] for x in gruplar],
                            "rakip": {}}
+        d = donanim[rol, ad]
+        if d[0] >= EN_AZ_DONANIM:
+            roller[rol][ad]["donanim"] = [d[0], *([[k, x] for k, x in c.most_common(adet)] for c, adet in zip(d[1:], (8, 3, 2)))]
     for (rol, ad, rakip), (n, g) in esles.items():
         if n >= EN_AZ_ESLESME and ad in roller[rol]:
             roller[rol][ad]["rakip"][rakip] = [n, g]
     return roller
+
+
+def yasaklar(maclar, no):
+    """Kaç maçta yasak kaydı var, hangi şampiyon kaçında yasaklanmış"""
+    kayit = [m["yasak"] for m in maclar if "yasak" in m]
+    return {"yasakMac": len(kayit), "yasak": dict(Counter(no[str(k)] for y in kayit for k in y if str(k) in no).most_common())}
+
+
+def ikililer(maclar, no):
+    """Aynı takımda birlikte oynayan şampiyonlar: [[rol, şampiyon, rol, şampiyon, maç, galibiyet]]"""
+    sayac = defaultdict(lambda: [0, 0])
+    sira = [*lolkoc.ROL]
+    for m in maclar:
+        for takim in (m["k"][:5], m["k"][5:]):  # Riot takımları sırayla yazar
+            kisiler = sorted((sira.index(k[1]), k[1], no.get(str(k[0]), ""), k[2]) for k in takim)
+            for (_, r1, a1, g), (_, r2, a2, _) in itertools.combinations(kisiler, 2):
+                s = sayac[r1, a1, r2, a2]
+                s[0] += 1
+                s[1] += g
+    return [[*k, n, g] for k, (n, g) in sayac.items() if n >= EN_AZ_IKILI and k[1] and k[3]]
 
 
 def yama_sec(maclar):
@@ -161,7 +212,9 @@ def ozet():
     sira = lambda y, mac: ([*map(int, y.split("."))] if y else [], mac)
     if sira(yama, len(secili)) <= sira(eski["yama"], eski["mac"]):
         return print(f"Eldeki özet daha zengin ({eski['yama']}, {eski['mac']} maç), değiştirilmedi")
-    veri = {"yama": yama, "mac": len(secili), "tarih": time.strftime("%Y-%m-%d"), "roller": ozetle(secili, oneri.oyun_verisi(yenile=True)["no"])}
+    oyun = oneri.oyun_verisi(yenile=True)
+    turler = esya_turleri(oneri._al(f"/cdn/{oyun['yama']}/data/tr_TR/item.json")["data"])
+    veri = {"yama": yama, "mac": len(secili), "tarih": time.strftime("%Y-%m-%d"), "roller": ozetle(secili, oyun["no"], turler), **yasaklar(secili, oyun["no"]), "ikili": ikililer(secili, oyun["no"])}
     OZET.write_text(json.dumps(veri, separators=(",", ":")), encoding="utf-8")
     print("Özet yazıldı:", yama, len(secili), "maç,", OZET.stat().st_size, "bayt")
 
