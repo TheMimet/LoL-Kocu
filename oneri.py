@@ -113,6 +113,15 @@ def donanim(m, veri):
     return {"n": n, "esya": ad(esya)[:6], "bot": ad(bot)[:2], "buyu": [[[veri["buyu"][str(b)] for b in ikili], x / n] for ikili, x in buyu if all(str(b) in veri["buyu"] for b in ikili)]}
 
 
+def oynanis(m, veri):
+    """Üst ligde en sık yetenek sırası, ilk alışveriş ve ilk üç eşya; adlarıyla"""
+    o = m.get("oynanis")
+    if not o:
+        return None
+    ad = lambda k: [k, veri["esya"].get(str(k), "")]
+    return {**o, "ilk": [[ad(k) for k in o["ilk"][0]], o["ilk"][1]], "yol": [[ad(k), n, toplam] for k, n, toplam in o["yol"]]}
+
+
 def ikilileri(rol, istat, veri):
     """Roldeki şampiyonların ölçülmüş takım arkadaşları: (şampiyon, arkadaşın rolü, arkadaş, maç, galibiyet)"""
     for r1, a1, r2, a2, n, g in istat.get("ikili", []):
@@ -261,7 +270,7 @@ def oner(rol, rakip, maclar, veri, kapali=(), ben="", rakipler=(), takim=()):
         # Ölçülen sayfalar önde; elle yazılanlardan yalnızca bu şampiyona özel olanlar kalır
         sayfalar = olculen_sayfa + (sayfalar if ad in HAVUZ[rol] or not olculen_sayfa else [])
         return puan, {
-            "ad": veri["sampiyon"][ad][0], "anahtar": ad, "ustun": iyi_esles, "ust": [m["n"], m["g"]], "iyi": iyi, "kotu": kotu, "plan": b["plan"], "sayfalar": sayfalar, "donanim": donanim(m, veri),
+            "ad": veri["sampiyon"][ad][0], "anahtar": ad, "ustun": iyi_esles, "ust": [m["n"], m["g"]], "iyi": iyi, "kotu": kotu, "plan": b["plan"], "sayfalar": sayfalar, "donanim": donanim(m, veri), "oynanis": oynanis(m, veri),
             "mac": len(benim), "galibiyet": sum(r["ben"]["kazandi"] for r in benim),
             "karsiMac": len(karsi), "karsiGalibiyet": kk}
 

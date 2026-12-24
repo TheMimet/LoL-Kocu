@@ -336,7 +336,7 @@ def bolge(x, y):
 
 
 uzaklik = lambda a, b: ((a["x"] - b["x"]) ** 2 + (a["y"] - b["y"]) ** 2) ** .5
-CANAVAR = {"DRAGON": "ejder", "BARON_NASHOR": "Baron", "RIFTHERALD": "Alamet"}
+CANAVAR = {"DRAGON": "ejder", "BARON_NASHOR": "Baron", "RIFTHERALD": "Alamet", "HORDE": "larva", "ATAKHAN": "Atakhan"}
 
 
 def olumler(mac, ben):
@@ -493,33 +493,41 @@ def en_cok_hasar(mac, ben):
     return [[*k, v] for k, v in sorted(top.items(), key=lambda x: -x[1])[:3]]
 
 
+def altin_farki(mac, takim):
+    """Takımın dakika başlarındaki altın farkı"""
+    biz = [str(p["pid"]) for p in mac["oyuncular"] if p["takim"] == takim]
+    return [sum(v[0] * (1 if p in biz else -1) for p, v in k.items()) for k in mac["kareler"]]
+
+
+def pencere(mac, takim, bas, son):
+    """İki dakika arasında ölen takım arkadaşları, alınan canlar ve iki tarafın aldığı hedefler"""
+    biz = {p["pid"] for p in mac["oyuncular"] if p["takim"] == takim}
+    olan = {"olum": [], "kesim": 0, "biz": [], "rakip": []}
+    for o in mac["olaylar"]:
+        if not bas * 60000 <= o["timestamp"] < son * 60000:
+            continue
+        if o["type"] == "CHAMPION_KILL":
+            if o["victimId"] in biz:
+                olan["olum"].append(o["victimId"])
+            else:
+                olan["kesim"] += 1
+        elif o["type"] == "ELITE_MONSTER_KILL" and o.get("killerTeamId"):
+            olan["biz" if o["killerTeamId"] == takim else "rakip"].append(CANAVAR.get(o["monsterType"], o["monsterType"].lower()))
+        elif o["type"] == "BUILDING_KILL":  # teamId: yapıyı kaybeden takım
+            olan["rakip" if o["teamId"] == takim else "biz"].append("kule" if o["buildingType"] == "TOWER_BUILDING" else "inhibitör")
+    return olan
+
+
 def donum(mac, takim, adet=3, sure=3, esik=1500):
     """Takım altın farkının `sure` dakikada en çok değiştiği, çakışmayan anlar ve o sırada olanlar, zaman sırasıyla."""
-    biz = [str(p["pid"]) for p in mac["oyuncular"] if p["takim"] == takim]
-    fark = [sum(v[0] * (1 if p in biz else -1) for p, v in k.items()) for k in mac["kareler"]]
+    fark = altin_farki(mac, takim)
     secilen = []
     for i in sorted(range(len(fark) - sure), key=lambda i: -abs(fark[i + sure] - fark[i])):
         if abs(fark[i + sure] - fark[i]) < esik or len(secilen) == adet:
             break
         if all(abs(i - j) >= sure for j in secilen):
             secilen.append(i)
-    sonuc = []
-    for i in sorted(secilen):
-        olan = {"olum": [], "kesim": 0, "biz": [], "rakip": []}
-        for o in mac["olaylar"]:
-            if not i * 60000 <= o["timestamp"] < (i + sure) * 60000:
-                continue
-            if o["type"] == "CHAMPION_KILL":
-                if str(o["victimId"]) in biz:
-                    olan["olum"].append(o["victimId"])
-                else:
-                    olan["kesim"] += 1
-            elif o["type"] == "ELITE_MONSTER_KILL" and o.get("killerTeamId"):
-                olan["biz" if o["killerTeamId"] == takim else "rakip"].append(CANAVAR.get(o["monsterType"], o["monsterType"].lower()))
-            elif o["type"] == "BUILDING_KILL":  # teamId: yapıyı kaybeden takım
-                olan["rakip" if o["teamId"] == takim else "biz"].append("kule" if o["buildingType"] == "TOWER_BUILDING" else "inhibitör")
-        sonuc.append({"dk": i, "son": i + sure, "altin": fark[i + sure] - fark[i], "once": fark[i], **olan})
-    return sonuc
+    return [{"dk": i, "son": i + sure, "altin": fark[i + sure] - fark[i], "once": fark[i], **pencere(mac, takim, i, i + sure)} for i in sorted(secilen)]
 
 
 def incele(mac, ben):

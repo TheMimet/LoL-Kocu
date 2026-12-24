@@ -83,6 +83,37 @@ class Meta(unittest.TestCase):
         self.assertEqual((d["n"], d["esya"][0][0][0], d["esya"][0][1], len(d["buyu"][0][0])), (30, 3004, 1, 2))
         self.assertEqual(oneri.donanim({}, self.veri)["n"], 0)  # eski özet
 
+    def test_cizelge(self):
+        kare = lambda farklar, olay=(): {"events": [*olay], "participantFrames": {str(k): {"totalGold": 500 + farklar * (k == 1), "damageStats": {f"{t}DamageDoneToChampions": k for t in ("physical", "magic", "true")}} for k in range(1, 11)}}
+        al = lambda sn, no, e="ITEM_PURCHASED", **k: {"type": e, "timestamp": sn * 1000, "participantId": 1, **({"itemId": no} if no else {}), **k}
+        olay = [al(5, 1054), al(6, 2003), al(300, 1001), al(400, 3031), al(500, 1001), al(9, 0, "SKILL_LEVEL_UP", skillSlot=1), al(99, 0, "SKILL_LEVEL_UP", skillSlot=3)]
+        c = meta.cizelge_ozeti({"info": {"frames": [kare(0, olay), kare(700)]}})
+        self.assertEqual((c["f"], c["z"][0], c["z"][1][0]), ([0, 700], ["QE", [1054, 2003], [1001, 3031], [1, 1, 1]], ""))
+
+    def test_oynanis(self):
+        self.assertEqual(meta.yetenek_onceligi("QEWQQRQEQEREE"), "QEW")
+        turler = {3031: (3031, "esya"), 3004: (3004, "esya"), 3006: (3006, "bot")}
+        a, b = ["QEWQQRQEQEREE", [1054, 2003, 3340], [3006, 3031, 3004], [10, 30, 0]], ["WEQWWRWEWEREE", [1055], [3004, 3031], [10, 30, 0]]
+        o = meta.oynanis([a] * 30 + [b] * 10, turler)
+        self.assertEqual(o, {"n": 40, "yetenek": ["QEW", 30, 40, "QEWQQRQEQER"], "ilk": [[1054, 2003], 30], "yol": [[3031, 30, 40], [3004, 30, 30]], "hasar": [.25, .75, 0]})
+        self.assertIsNone(meta.oynanis([a] * 5, turler))
+        z = {"z": [a] * 10}
+        g = meta.ozetle([mac(True) | z] * 25, self.veri["no"], turler)["TOP"]["Garen"]
+        self.assertEqual(oneri.oynanis(g, self.veri)["yol"][0][0][0], 3031)
+        self.assertIsNone(oneri.oynanis({}, self.veri))  # eski özet
+
+    def test_sans_katsayilari(self):
+        import random
+        rnd = random.Random(1)
+        L = []
+        for _ in range(3000):  # gerçek etki 0,5: ölçüm onu bulmalı
+            f = rnd.gauss(0, 3000)
+            L.append(mac(True) | {"f": [f] * 40, "k": [[1, "TOP", int(rnd.random() < 1 / (1 + 2.718281828 ** (-.5 * f / 1000)))]]})
+        k = meta.sans_katsayilari(L)
+        self.assertEqual(len(k), 36)
+        self.assertAlmostEqual(k[20], .5, delta=.05)
+        self.assertIsNone(meta.sans_katsayilari(L[:10]))
+
     def test_ikililer(self):
         L = meta.ikililer([mac(True)] * 30 + [mac(False)] * 20, self.veri["no"])
         self.assertIn(["TOP", "Garen", "JUNGLE", "Annie", 50, 30], L)

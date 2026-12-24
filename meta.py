@@ -9,6 +9,7 @@ Depodaki özeti her gün .github/workflows/meta.yml yeniler.
 """
 import itertools
 import json
+import math
 import os
 import random
 import sys
@@ -27,8 +28,12 @@ ARALIK = 1.25  # saniye; sınır 120 saniyede 100 istek
 ADRES = "https://raw.githubusercontent.com/TheMimet/LoL-Kocu/main/meta.json"
 EN_AZ_SAYFA, EN_AZ_ESLESME = 10, 20
 EN_AZ_IKILI = 40
+EN_AZ_SANS = 2000  # dakika başına ölçüm
 EN_AZ_DONANIM = 20  # eşya bilgisi olan maç
+EN_AZ_CIZELGE = 20  # yetenek sırası bilinen maç
+TOTEM = {3340, 3363, 3364, 2055}
 EN_AZ_YAMA = 1500  # yeni yamaya bu kadar maç birikince geçilir
+CIZELGE_PAYI = 1 / 3  # her maçın çizelgesi ayrı bir istek; yetenek ve alış sırası için bu kadarı yeter
 DONUSEN = {3042: 3004, 3040: 3003, 3121: 3119}  # maçta kendiliğinden dönüşen eşya -> satın alınan hali
 KIRILIM = threading.Lock()
 
@@ -79,6 +84,20 @@ def ayikla(mac):
             "yasak": sorted({y["championId"] for t in b["teams"] for y in t["bans"]} - {-1})}
 
 
+def cizelge_ozeti(cizelge):
+    """z: kişi başına [yetenek sırası, [ilk alışveriş], [sonra alınanlar, ilk alınışına göre], [fiziksel, büyü, gerçek hasar]]
+    f: mavi takımın dakika başındaki altın farkı"""
+    kareler = cizelge["info"]["frames"]
+    sira = lolkoc.siralar([e for kare in kareler for e in kare["events"]])
+    sonuc = []
+    for k in map(str, range(1, 11)):
+        alinan, hasar = sira["alisveris"].get(k, []), kareler[-1]["participantFrames"][k]["damageStats"]
+        sonuc.append([sira["yetenek"].get(k, ""), sorted(e for dk, e in alinan if dk < 1.5), list(dict.fromkeys(e for dk, e in alinan if dk >= 1.5)),
+                      [hasar[f"{tur}DamageDoneToChampions"] for tur in ("physical", "magic", "true")]])
+    altin = lambda kare, takim: sum(kare["participantFrames"][str(k)]["totalGold"] for k in takim)
+    return {"z": sonuc, "f": [altin(k, range(1, 6)) - altin(k, range(6, 11)) for k in kareler]}
+
+
 def topla(dakika):
     anahtar = os.environ.get("RIOT_API_KEY") or lolkoc.ayarlar()["RIOT_API_KEY"]
     var = {json.loads(x)["id"] for x in HAM.read_text(encoding="utf-8").splitlines()} if HAM.exists() else set()
@@ -107,6 +126,8 @@ def topla(dakika):
                 m = al(f"/lol/match/v5/matches/{no}", kita)
                 m = m and ayikla(m)
                 if m:
+                    if random.random() < CIZELGE_PAYI and (c := al(f"/lol/match/v5/matches/{no}/timeline", kita)):
+                        m |= cizelge_ozeti(c)
                     with KIRILIM, HAM.open("a", encoding="utf-8") as f:
                         f.write(json.dumps(m, separators=(",", ":")) + "\n")
 
@@ -127,12 +148,39 @@ def esya_turleri(esyalar):
     return tur
 
 
+def yetenek_onceligi(sira):
+    """İlk 11 seviyede Q, W, E'den hangisi önce dolduruluyor: "QEW" gibi"""
+    return "".join(sorted("QWE", key=lambda t: (-sira[:11].count(t), sira[:11].rfind(t))))
+
+
+def oynanis(kayitlar, turler):
+    """Bir şampiyonun zaman çizelgelerinden en sık yetenek sırası, ilk alışveriş, eşya yolu ve hasar dağılımı.
+    Eşya yolunun her adımı, önceki adımları aynı sırayla yapanlar içinde sayılır: [eşya, kaçı, kaç maçın içinde]"""
+    yetenek = [k[0] for k in kayitlar if len(k[0]) >= 11]
+    if len(yetenek) < EN_AZ_CIZELGE:
+        return None
+    oncelik, kac = Counter(map(yetenek_onceligi, yetenek)).most_common(1)[0]
+    ornek = Counter(y[:11] for y in yetenek if yetenek_onceligi(y) == oncelik).most_common(1)[0][0]
+    ilk, ilk_kac = Counter(tuple(e for e in k[1] if e not in TOTEM) for k in kayitlar).most_common(1)[0]
+    yollar = [list(dict.fromkeys(turler[e][0] for e in k[2] if turler.get(e, "  ")[1] == "esya")) for k in kayitlar]
+    yol = []
+    while len(yol) < 3:
+        devam = [y[len(yol)] for y in yollar if y[:len(yol)] == [x[0] for x in yol] and len(y) > len(yol)]
+        if len(devam) < 15:
+            break
+        yol.append([*Counter(devam).most_common(1)[0], len(devam)])
+    hasar = [sum(k[3][i] for k in kayitlar) for i in range(3)]
+    return {"n": len(kayitlar), "yetenek": [oncelik, kac, len(yetenek), ornek], "ilk": [list(ilk), ilk_kac], "yol": yol, "hasar": [round(h / (sum(hasar) or 1), 3) for h in hasar]}
+
+
 def ozetle(maclar, no, turler=None):
     """no: {şampiyon numarası: anahtar}, turler: esya_turleri(). Rol ve şampiyon başına kazanma, rün sayfaları,
     koridor eşleşmeleri ve [maç, en sık eşyalar, çizmeler, büyüler]. Eşyanın kazanma oranı yazılmaz: önde olan daha çok eşya bitirir."""
-    donanim = defaultdict(lambda: [0, Counter(), Counter(), Counter()])
+    donanim, cizelge = defaultdict(lambda: [0, Counter(), Counter(), Counter()]), defaultdict(list)
     sampiyon, sayfa, esles = defaultdict(lambda: [0, 0]), {}, defaultdict(lambda: [0, 0])
     for m in maclar:
+        for k, z in zip(m["k"], m.get("z", ())):
+            cizelge[k[1], no.get(str(k[0]))].append(z)
         rolde = defaultdict(list)
         for k in m["k"]:
             rolde[k[1]].append(k)
@@ -164,10 +212,29 @@ def ozetle(maclar, no, turler=None):
         d = donanim[rol, ad]
         if d[0] >= EN_AZ_DONANIM:
             roller[rol][ad]["donanim"] = [d[0], *([[k, x] for k, x in c.most_common(adet)] for c, adet in zip(d[1:], (8, 3, 2)))]
+        if o := oynanis(cizelge[rol, ad], turler or {}):
+            roller[rol][ad]["oynanis"] = o
     for (rol, ad, rakip), (n, g) in esles.items():
         if n >= EN_AZ_ESLESME and ad in roller[rol]:
             roller[rol][ad]["rakip"][rakip] = [n, g]
     return roller
+
+
+def sans_katsayilari(maclar):
+    """Dakika başına, takımın 1000 altın farkının kazanma şansına etkisi (sıfırdan geçen lojistik eğri).
+    Komşu dakikalar birlikte ölçülür; yeterli maç yoksa None."""
+    maclar = [(m["f"], m["k"][0][2]) for m in maclar if m.get("f")]
+    sonuc = []
+    for dk in range(36):
+        L = [(f[i] / 1000, g) for f, g in maclar for i in range(max(1, dk - 2), dk + 3) if i < len(f) - 1]  # son kare maçın bitişidir
+        if len(L) < EN_AZ_SANS:
+            break
+        b = .3
+        for _ in range(25):  # Newton
+            p = [1 / (1 + math.exp(-b * x)) for x, _ in L]
+            b += sum(x * (g - q) for (x, g), q in zip(L, p)) / (sum(x * x * q * (1 - q) for (x, _), q in zip(L, p)) or 1)
+        sonuc.append(round(b, 3))
+    return sonuc if len(sonuc) >= 25 else None
 
 
 def yasaklar(maclar, no):
@@ -214,7 +281,7 @@ def ozet():
         return print(f"Eldeki özet daha zengin ({eski['yama']}, {eski['mac']} maç), değiştirilmedi")
     oyun = oneri.oyun_verisi(yenile=True)
     turler = esya_turleri(oneri._al(f"/cdn/{oyun['yama']}/data/tr_TR/item.json")["data"])
-    veri = {"yama": yama, "mac": len(secili), "tarih": time.strftime("%Y-%m-%d"), "roller": ozetle(secili, oyun["no"], turler), **yasaklar(secili, oyun["no"]), "ikili": ikililer(secili, oyun["no"])}
+    veri = {"yama": yama, "mac": len(secili), "tarih": time.strftime("%Y-%m-%d"), "roller": ozetle(secili, oyun["no"], turler), **yasaklar(secili, oyun["no"]), "sans": sans_katsayilari(secili) or eski.get("sans"), "ikili": ikililer(secili, oyun["no"])}
     OZET.write_text(json.dumps(veri, separators=(",", ":")), encoding="utf-8")
     print("Özet yazıldı:", yama, len(secili), "maç,", OZET.stat().st_size, "bayt")
 

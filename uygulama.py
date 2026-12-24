@@ -13,8 +13,10 @@ from pathlib import Path
 
 import canli
 import ders
+import kayip
 import guncelleme
 import istemci
+import lig as lig_verisi
 import lolkoc
 import meta
 import oneri
@@ -74,9 +76,9 @@ def durum(rol="", kimlik=""):
     cift = lolkoc.ciftler(sonuc)
     olcumler, roller = lolkoc.kiyas_veri(cift)
     rakip_olum = {a["id"]: [[o["bolge"], o["dk"]] for o in b["olumler"]] for a, b in cift}
-    etki = lolkoc.etkiler(cift)
+    etki, katsayi = lolkoc.etkiler(cift), kayip.katsayilar()
     lp = lolkoc.mac_lp(tum, lolkoc.lig_gecmisi(kimlik or sahip))
-    maclar = []
+    maclar, gorev = [], kayip.gorevler(tum)
     isim, bedel = lambda ad: bul({"sampiyon": ad})[1], {int(k): (ad, veri["fiyat"][k]) for k, ad in esya.items()} if "fiyat" in veri else {}
 
     def kisi(p, ben, puan):
@@ -92,6 +94,7 @@ def durum(rol="", kimlik=""):
         benim, ben_no = puanlar.get(m["oyuncular"].index(b)), str(b.get("pid", ""))
         fark = [k[str(b["pid"])][0] - k[str(r["rakip"]["pid"])][0] for k in m["kareler"]] \
             if r["olumler"] is not None and r["rakip"] else None
+        seyir = kayip.seyir(m, b["takim"], katsayi) if m["kaynak"] == "api" else None
         maclar.append({
             "id": r["id"], "tarih": r["tarih"], "dk": r["dk"], "kazandi": b["kazandi"], "rol": lolkoc.ROL[b["rol"]],
             "sampiyon": bul(b)[1], "anahtar": bul(b)[0], "rakip": bul(r["rakip"])[1], "rakipAnahtar": bul(r["rakip"])[0],
@@ -107,10 +110,11 @@ def durum(rol="", kimlik=""):
             "donum": [{**d, "sen": d["olum"].count(b["pid"]), "olum": len(d["olum"])} for d in lolkoc.donum(m, b["takim"])] if m["kaynak"] == "api" else [],
             "ders": ders.ders(r, tum, isim, bedel, lolkoc.inceleme(m, b, r["olumler"], isim=isim)) if r["olumler"] is not None else None,
             "yakan": [[bul({"sampiyon": ad})[0], bul({"sampiyon": ad})[1], y, v] for ad, y, v in lolkoc.en_cok_hasar(m, b)] if r["olumler"] else [],
-            "kontrol": b["kontrol"], "fark": fark, "olumler": r["olumler"], "rakipOlum": rakip_olum.get(r["id"]),
+            "sans": seyir, "asama": kayip.asamalar(r, seyir) if seyir and len(seyir) > 5 else [],
+            "gorev": gorev.get(r["id"]), "kontrol": b["kontrol"], "fark": fark, "olumler": r["olumler"], "rakipOlum": rakip_olum.get(r["id"]),
             "hatalar": [[lolkoc.COZUM[k][0], v, lolkoc.COZUM[k][1]] for k, v in
                         sorted(r["hata"].items(), key=lambda x: -etki.get(x[0], (0,))[0])]})  # maça en çok mal olan önce
-    lig = [{"ad": ad, "amblem": g[-1][1].lower(), "kume": KUME[g[-1][1]] + ("" if g[-1][1] in lolkoc.LIG[7:] else " " + g[-1][2]), "lp": g[-1][3], "g": g[-1][4], "m": g[-1][5],
+    lig = [{"ad": ad, "kod": g[-1][1], "amblem": g[-1][1].lower(), "kume": KUME[g[-1][1]] + ("" if g[-1][1] in lolkoc.LIG[7:] else " " + g[-1][2]), "lp": g[-1][3], "g": g[-1][4], "m": g[-1][5],
             "gecmis": [[x[0], lolkoc.lig_puani(*x[1:4]), f"{KUME[x[1]]} {x[2]}, {x[3]} LP"] for x in g[-60:]]}
            for sira, ad in (("RANKED_SOLO_5x5", "Tek/Çift"), ("RANKED_FLEX_SR", "Esnek"))
            if (g := lolkoc.lig_gecmisi(kimlik or sahip).get(sira))]
@@ -119,7 +123,8 @@ def durum(rol="", kimlik=""):
             "aranan": [v["kimlik"] for v in bilinen.values()][:20], "kiyasMac": len(cift), "olcumler": olcumler, "roller": roller,
             "oncelikler": [[*lolkoc.COZUM[k], a, b, lolkoc.gelisim(cift, k), var, yok] for k, a, b, var, yok in lolkoc.oncelikler(cift)],
             "rolSecenek": [[k, v] for k, v in lolkoc.ROL.items() if any(r["ben"]["rol"] == k for r in tum)],
-            "maclar": maclar}
+            "maclar": maclar, "kayip": kayip.analiz(sonuc, katsayi),
+            "ligHata": {**lig_verisi.sayfa(sonuc, rol, next((l["kod"] for l in lig), "")), "ad": KUME}}
 
 
 def kimlik(metin):
