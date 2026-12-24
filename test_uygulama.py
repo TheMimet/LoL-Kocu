@@ -81,6 +81,9 @@ class SunucuTesti(unittest.TestCase):
         for acik, beklenen in (("", "yok"), ("O0#t1", "benim"), ("İkinci#TR1", "sor")):
             with mock.patch.object(uygulama.istemci, "hesap", return_value=acik):
                 self.assertEqual(durum(), beklenen)
+        for acik, tam, beklenen in ((True, True, True), (True, False, False), (False, True, False)):
+            with mock.patch.object(uygulama, "serit_durumu", return_value={"acik": acik, "tamEkran": tam}):
+                self.assertIs(self.iste("GET", "/api/hesap")[1]["gorunmez"], beklenen)
         with mock.patch.object(uygulama.istemci, "hesap", return_value="İkinci#TR1"):
             self.assertEqual(post("Yabancı#TR1", True), 400)  # istemcide açık olmayan hesap eklenemez
             self.assertEqual((post("İkinci#TR1", False), durum()), (200, "yok"))  # bir daha sorulmaz

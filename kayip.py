@@ -98,7 +98,7 @@ def seri(var):
 def iz(kod, L):
     """Hatanın oyuncunun kendi kayıtlarındaki izi: nerede, ne zaman, neyle birlikte. Ölçülemiyorsa genel öneri."""
     olan = [r for r in L if kod in r["hata"]]
-    secim = {"olum": lambda o: True, "bedel": lambda o: o["bedel"], "1v1": lambda o: o["tur"] == "1v1", "gank": lambda o: o["tur"] == "gank", "yakalanma": lambda o: o["tur"] == "yalnız yakalanma"}.get(kod)
+    secim = {"olum": lambda o: True, "bedel": lambda o: o["bedel"], "eksik": lambda o: o["eksik"], "1v1": lambda o: o["tur"] == "1v1", "gank": lambda o: o["tur"] == "gank", "yakalanma": lambda o: o["tur"] == "yalnız yakalanma"}.get(kod)
     if secim:
         O = [o for r in olan for o in r["olumler"] if secim(o)]
         en = lambda f: Counter(map(f, O)).most_common(1)[0]

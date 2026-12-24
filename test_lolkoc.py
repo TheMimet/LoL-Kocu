@@ -60,6 +60,27 @@ class Analiz(unittest.TestCase):
         self.assertTrue(lolkoc.incele(mac, mac["oyuncular"][5])["olumler"][0]["derin"])
 
 
+class Eksik(unittest.TestCase):
+    def test_canlanma(self):
+        self.assertEqual((lolkoc.canlanma(1, 5), lolkoc.canlanma(18, 14), lolkoc.canlanma(18, 60)), (10, 52.5, 78.75))
+        self.assertEqual((lolkoc.seviye(0), lolkoc.seviye(280), lolkoc.seviye(99999)), (1, 2, 18))
+
+    def test_takim_eksikken_yeni_dovus(self):
+        def olen(*olay, seviye=11):
+            mac = mac_kur(sorted(olay, key=lambda e: e["timestamp"]))
+            for kare in mac["kareler"]:
+                for v in kare.values():
+                    v[1] = lolkoc.SEVIYE[seviye - 1]
+            r = lolkoc.incele(mac, mac["oyuncular"][0])
+            return [o["eksik"] for o in r["olumler"]], "eksik" in r["hata"]
+        self.assertEqual(olen(kesim(1200, 2, 6), kesim(1220, 1, 6)), ([[2]], True))
+        self.assertEqual(olen(kesim(1200, 2, 6), kesim(1210, 1, 6)), ([[]], False))  # aynı dövüş
+        self.assertEqual(olen(kesim(1200, 2, 6), kesim(1245, 1, 6)), ([[]], False))  # arkadaşı dönmüş
+        self.assertEqual(olen(kesim(1200, 2, 6), kesim(1202, 7, 3), kesim(1220, 1, 6)), ([[]], False))  # sayılar eşit
+        self.assertEqual(olen(kesim(780, 2, 6), kesim(800, 1, 6)), ([[]], False))  # koridor evresi
+        self.assertEqual(olen(kesim(1200, 2, 6), kesim(1220, 1, 6, xy=(1000, 1000))), ([[]], False))  # kendi üssünü savunuyor
+
+
 class Harita(unittest.TestCase):
     def test_bolgeler_iki_takimda_ayni(self):
         for yer, ad in (((1000, 1000), "kendi üssün"), ((14000, 14000), "rakip üs"), ((1500, 9000), "üst koridor"), ((9000, 1200), "alt koridor"),

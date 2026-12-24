@@ -303,7 +303,7 @@ class Istek(BaseHTTPRequestHandler):
         elif u.path == "/api/guncelleme":
             self.yanit(200, {"surum": guncelleme.SURUM, "yeni": guncelleme.HAZIR.get("surum")})
         elif u.path == "/api/hesap":
-            self.yanit(200, hesap_durumu())
+            self.yanit(200, {**hesap_durumu(), "gorunmez": (s := serit_durumu())["acik"] and s["tamEkran"]})
         elif u.path == "/api/secim":
             s, no = istemci.secim(), oyun_verisi()["no"]
             ad = lambda n: no.get(str(n), "")

@@ -357,6 +357,37 @@ CANAVAR = {"DRAGON": "ejder", "BARON_NASHOR": "Baron", "RIFTHERALD": "Alamet", "
 DOVUS_SURE = 90  # kazanılan dövüşten sonra hedefe dönmek için bakılan süre, saniye
 
 
+SEVIYE = [0, 280, 660, 1140, 1720, 2400, 3180, 4060, 5040, 6120, 7300, 8580, 9960, 11440, 13020, 14700, 16480, 18360]  # gereken deneyim
+CANLANMA = [10, 10, 12, 12, 14, 16, 20, 25, 28, 32.5, 35, 37.5, 40, 42.5, 45, 47.5, 50, 52.5]  # seviyeye göre saniye
+EKSIK_DK, EKSIK_ARA = 14, 15  # takım eksikken ölme: koridor evresinden sonra ve son 15 saniyede kimse ölmemişken (yeni dövüş)
+
+
+def seviye(xp):
+    return sum(xp >= s for s in SEVIYE)
+
+
+def canlanma(sv, dk):
+    """Ölen oyuncunun kaç saniye sonra döneceği; 15. dakikadan sonra süre giderek uzar"""
+    ek = 0 if dk < 15 else (dk - 15) * .0085 if dk < 30 else .1275 + (dk - 30) * .006 if dk < 45 else min(.5, .2175 + (dk - 45) * .029)
+    return CANLANMA[max(1, min(sv, 18)) - 1] * (1 + ek)
+
+
+def eksikler(mac, kesim, e, takim):
+    """Yeni başlayan bir dövüşte ölen oyuncunun o an ölü takım arkadaşları; takım rakipten daha eksik değilse boş"""
+    t = e["timestamp"]
+    once = [k for k in kesim if k["timestamp"] < t and k["victimId"] != e["victimId"]]
+    if t < EKSIK_DK * 60000 or any(t - k["timestamp"] <= EKSIK_ARA * 1000 for k in once):
+        return []
+
+    def olu(k):
+        dk = k["timestamp"] / 60000
+        return k["timestamp"] + 1000 * canlanma(seviye(mac["kareler"][min(int(dk), len(mac["kareler"]) - 1)][str(k["victimId"])][1]), dk) > t
+
+    yok = {k["victimId"] for k in once if t - k["timestamp"] < 80000 and olu(k)}
+    biz = [i for i in yok if takim[i] == takim[e["victimId"]]]
+    return sorted(biz) if len(biz) > len(yok) - len(biz) else []
+
+
 def olumler(mac, ben):
     """Her ölümü bağlamıyla sınıflandırır (yalnızca API kaydında)."""
     takim = {p["pid"]: p["takim"] for p in mac["oyuncular"]}
@@ -395,7 +426,7 @@ def olumler(mac, ben):
                 continue
             giden.append((ad, round((o["timestamp"] - t) / 1000)))
         sonuc.append({"zaman": saat(t), "tur": tur, "dusman": len(dusman), "derin": derin, "bedel": [ad for ad, _ in giden], "giden": giden,
-                      "dk": t / 60000, "yer": yer, "bolge": bolge(*yer)})
+                      "dk": t / 60000, "yer": yer, "bolge": bolge(*yer), "eksik": [] if bolge(*yer) == "kendi üssün" else eksikler(mac, kesim, e, takim)})
     return sonuc
 
 
@@ -613,8 +644,9 @@ def incele(mac, ben):
         for kod, sec in (("1v1", [x for x in o if x["tur"] == "1v1"]),
                          ("yakalanma", [x for x in o if x["tur"] == "yalnız yakalanma"]),
                          ("gank", [x for x in o if x["tur"] == "gank"]),
-                         ("bedel", [x for x in o if x["bedel"]])):
-            if len(sec) >= 2:
+                         ("bedel", [x for x in o if x["bedel"]]),
+                         ("eksik", [x for x in o if x["eksik"]])):
+            if len(sec) >= (1 if kod == "eksik" else 2):
                 hata[kod] = f"{len(sec)} kez ({', '.join(x['zaman'] for x in sec)})"
     return r
 
@@ -675,6 +707,7 @@ COZUM = {
     "yakalanma": ("Yalnız yakalanıyorsun", "Koridor evresi bitince görüşsüz alana tek başına girme; yan koridoru ancak rakiplerin yeri belliyse it."),
     "gank": ("Gank'lere düşüyorsun", "2:45-3:30 arası ilk gank penceresi: koridoru ittiysen önce nehre totem koy, rakip ormancı görünmüyorsa geri çekil."),
     "bedel": ("Ölümlerin hedef kaybettiriyor", "Ejder/Baron çıkmadan 60 sn önce riskli dövüşü bırak, üsse dönüp totemle hedefe erken git."),
+    "eksik": ("Takımın eksikken dövüşüyorsun", "Arkadaşın ölünce önce geri çekil: o dönene kadar yalnız kendi tarafındaki dalgayı al, hedefi ya da dövüşü bekletebiliyorsan beklet."),
     "erken": ("Erken oyunda geri düşüyorsun", "Kötü eşleşmede takas değil CS ve deneyim öncelikli; dalgayı kulene yakın dondur, dönüşü dalga rakip kuleye çarpınca yap."),
     "cs": ("CS'in düşük", "Her gün 10 dk alıştırma aracında son vuruş; maçta dövüş sonrası ilk iş en yakın dalga ya da kamp."),
     "gorus": ("Görüş katkın düşük", "Totem hakkın dolu beklemesin; her üs dönüşünde bir totem, 9. seviyeden sonra uygunsa uzak görüş/süpürücü."),
@@ -685,7 +718,7 @@ COZUM = {
 }
 
 
-CIZELGE = {"1v1", "yakalanma", "gank", "bedel", "erken"}  # yalnızca API kaydında ölçülebilen hatalar
+CIZELGE = {"1v1", "yakalanma", "gank", "bedel", "eksik", "erken"}  # yalnızca API kaydında ölçülebilen hatalar
 
 
 def ciftler(sonuc):

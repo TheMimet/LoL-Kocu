@@ -6,12 +6,11 @@ from collections import Counter
 
 import lolkoc
 
-SEVIYE = [0, 280, 660, 1140, 1720, 2400, 3180, 4060, 5040, 6120, 7300, 8580, 9960, 11440, 13020, 14700, 16480, 18360]
 DEGER = {"Baron": 1500, "ejder": 800, "Alamet": 500, "kule": 600, "inhibitör": 800}  # yalnız sıralama için yaklaşık altın karşılığı
 UZAK = 3500  # bundan uzaktaki takım arkadaşı dövüşe yetişemez
 bin_ = lambda x: f"{x:,.0f}".replace(",", ".")
 virgul = lambda x, n=1: f"{x:.{n}f}".replace(".", ",")
-seviye = lambda xp: sum(xp >= s for s in SEVIYE)
+seviye = lolkoc.seviye
 uzaklik = lambda a, b: ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** .5
 
 
@@ -27,7 +26,7 @@ def olum_verisi(mac, ben, olum, isim=str, esya=None):
     for e, o in zip(benim, olum):
         t, dk = e["timestamp"], e["timestamp"] / 60000
         kare, yakin_kare = min(int(dk), len(kareler) - 1), min(round(dk), len(yerler) - 1)
-        x = {"ms": t, "zaman": o["zaman"], "tur": o["tur"], "bolge": o["bolge"], "derin": o["derin"], "dusman": o["dusman"], "katil": None, "tekrar": [],
+        x = {"ms": t, "zaman": o["zaman"], "tur": o["tur"], "bolge": o["bolge"], "derin": o["derin"], "dusman": o["dusman"], "eksik": [isim(kisi[i]["sampiyon"]) for i in o["eksik"]], "katil": None, "tekrar": [],
              "verilen": e.get("bounty", 0) + e.get("shutdownBounty", 0), "odul": e.get("shutdownBounty", 0), "altin": 0, "alinan": None, "dost": None}
         k = e["killerId"]
         if k in dusman:
@@ -57,6 +56,7 @@ def say_topla(L):
     return ", ".join(f"{n} {ad}" for ad, n in sorted(Counter(L).items(), key=lambda x: -DEGER.get(x[0], 0) * x[1]))
 
 
+ve = lambda L: " ve ".join(filter(None, [", ".join(L[:-1]), L[-1]]))
 yan = lambda f: f"{bin_(abs(f))} altın {'öndeydin' if f > 0 else 'gerideydin'}" if abs(f) >= 200 else "başa baştınız"
 
 
@@ -76,6 +76,8 @@ def an_onerisi(x):
         aday.append((1.1, f"{sn} saniye sonra yakınındaki {ad} düştü: hayatta kalsaydın orayı savunabilirdin."))
     if x["dusman"] >= 2 and x["tur"] in ("yalnız yakalanma", "gank") and x["dost"] and x["dost"][0] > UZAK:
         aday.append((2.2, f"Karşında {x['dusman']} kişi vardı, sana en yakın arkadaşın {x['dost'][1]} ise uzaktaydı ({x['dost'][2]}). O yaklaşana kadar ileri çıkmamalıydın."))
+    if x["eksik"]:
+        aday.append((1.2 + .4 * len(x["eksik"]), f"Dövüş başladığında {ve(x['eksik'])} ölüydü: eksikken dövüşmek yerine {'o' if len(x['eksik']) == 1 else 'onlar'} dönene kadar geri çekilmeliydin."))
     if x["katil"]:
         a, b = x["seviye"]
         if teke and b - a >= 2:
@@ -157,6 +159,11 @@ def ders(r, gecmis=(), isim=str, esya=None, anlar=()):
         isler.append((sum(x["verilen"] + 150 for x in L), f"{len(L)} kez takım arkadaşın yetişemeyecek uzaklıktayken yakalandın",
                       f"{zaman(L)}." + (f" {n} tanesi aynı yerde: {yer}." if n >= 2 else f" Yerler: {', '.join(x['bolge'] for x in L)}."),
                       lolkoc.BOLGE_COZUM.get(yer, "Yanında kimse yokken ileri çıkma.")))
+    L = [x for x in O if x["eksik"]]
+    if L:
+        isler.append((300 * len(L), f"{len(L)} kez takımın eksikken dövüşüp öldün" if len(L) > 1 else "Takımın eksikken dövüşüp öldün",
+                      "; ".join(f"{x['zaman']}: {ve(x['eksik'])} ölüydü" for x in L) + ".",
+                      "Arkadaşın ölünce geri çekil; o dönene kadar yalnız kendi tarafındaki dalgayı al."))
     katil = Counter(x["katil"] for x in O if x["katil"])
     if katil and katil.most_common(1)[0][1] >= 3:
         ad, n = katil.most_common(1)[0]

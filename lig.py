@@ -39,6 +39,7 @@ HATA = {
     "tekrar": ("Aynı rakibe tekrar tekrar ölmek", "Aynı rakibin seni en az 3 kez öldürmesi", "Seni iki kez öldüren rakip artık daha güçlü: onunla yalnız kalma, takımınla karşıla."),
     "harcanmamis": ("Altını harcamadan ölmek", "En az 2 kez, üstünde 1000 ve üstü altınla ölmek", "Bir eşya parçasına altının yettiyse ilk güvenli anda üsse dön."),
     "bedel": ("Hedef öncesi ölmek", "En az 2 ölümün ardından bir dakika içinde yakındaki kulenin, ejderin ya da Baron'un gitmesi", "Ejder ve Baron çıkmadan bir dakika önce riskli dövüşe girme; ölüysen hedef de gider."),
+    "eksik": ("Takımı eksikken dövüşmek", "14. dakikadan sonra, takımından rakipten daha çok kişi ölüyken başlayan bir dövüşte, kendi üssü dışında ölmek", "Arkadaşın ölünce geri çekil; o dönene kadar yalnız kendi tarafındaki dalgayı al."),
     "gec": ("Geç oyunda tek yakalanmak", "25. dakikadan sonra takım savaşı dışında ölmek", "Geç oyunda tek ölüm maçı bitirebilir: dalgaya giderken de takımının yetişeceği yerde kal."),
     "harita": ("Erken oyunda haritaya katılmamak", "Orman ya da orta koridorda, ilk 15 dakikada rol rakibin dışındakilere en fazla 1 öldürme ya da asist", "Kampını ya da dalganı bitirince en yakın koridora bak: rakip öne çıktıysa git, çıkmadıysa zorlamadan dön."),
     "cs": ("Düşük CS", "Dakikada rol hedefinin altında CS toplamak (üst ve orta 6,5; alt 7)", "Dövüş yokken en yakın dalga ya da kamp; geçen her boş dalga yaklaşık bir can değerindedir."),

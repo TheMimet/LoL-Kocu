@@ -49,6 +49,16 @@ class Ders(unittest.TestCase):
         x = self.veri(m)[2]
         self.assertEqual([z for z, _ in x["tekrar"]], ["5:00", "10:00"])
 
+    def test_takim_eksikken(self):
+        m = self.mac(kesim(1190, 3, 7), kesim(1200, 2, 6), kesim(1220, 1, 6))
+        for kare in m["kareler"]:
+            for v in kare.values():
+                v[1] = lolkoc.SEVIYE[11]
+        r = lolkoc.incele(m, m["oyuncular"][0])
+        self.assertIn(f"{m['oyuncular'][1]['sampiyon']} ve {m['oyuncular'][2]['sampiyon']} ölüydü", ders.an_onerisi(self.veri(m)[0]))
+        self.assertTrue(any(x["baslik"] == "Takımın eksikken dövüşüp öldün" for x in ders.ders(r)["isler"]))
+        self.assertEqual([ders.ve(L) for L in (["A"], ["A", "B"], ["A", "B", "C"])], ["A", "A ve B", "A, B ve C"])
+
     def test_kendi_ortalamasiyla_kiyas(self):
         m = self.mac()
         r = lolkoc.incele(m, m["oyuncular"][0])
