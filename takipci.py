@@ -1,4 +1,4 @@
-"""Arka plan takipçisi: LoL istemcisi açılınca LoL Koçu'nu açar, maç bitince yeni maçları indirir.
+"""Arka plan takipçisi: LoL istemcisi açılınca LoL Koçu'nu, maç başlayınca (açıksa) oyun içi şeridi açar, maç bitince yeni maçları indirir.
 
 Yalnızca çalışan programların adına bakar; istemciye ve oyuna bağlanmaz.
 """
@@ -12,6 +12,7 @@ from datetime import datetime
 
 import guncelleme
 import lolkoc
+import serit
 import uygulama
 
 ISTEMCI, OYUN = "leagueclientux.exe", "league of legends.exe"
@@ -52,6 +53,8 @@ class Takip:
         istemci, oyun = ISTEMCI in adlar, OYUN in adlar
         if istemci and not self.istemci:
             isler.append("ac")
+        if oyun and not self.oyun:
+            isler.append("serit")
         if self.oyun and not oyun:
             self.bekleyen = [simdi + s for s in DENEME]
         self.istemci, self.oyun = istemci, oyun
@@ -69,7 +72,7 @@ def yaz(mesaj):
 
 def ac(betik, *ek):
     """Kurulu programda tek exe vardır, geliştirirken betikler doğrudan çalışır."""
-    komut = [sys.executable, *(["takipci"] if betik == "takipci.py" else [])] if lolkoc.PAKET else [sys.executable, str(lolkoc.KOD / betik)]
+    komut = [sys.executable, *([betik[:-3]] if betik != "uygulama.py" else [])] if lolkoc.PAKET else [sys.executable, str(lolkoc.KOD / betik)]
     subprocess.Popen([*komut, *ek], cwd=lolkoc.KOK)
 
 
@@ -106,6 +109,9 @@ def calistir():
                 if i == "ac" and not program_acik():
                     ac("uygulama.py", "--once")
                     yaz("LoL açıldı, program başlatıldı")
+                elif i == "serit" and serit.acik():
+                    ac("serit.py")
+                    yaz("maç başladı, " + ("oyun Tam Ekran'da olduğu için şerit açılmadı" if serit.tam_ekran() else "şerit açıldı"))
                 elif i == "indir":
                     yeni = lolkoc.api_topla(10)
                     yaz(f"maç sonrası: {yeni} yeni maç")

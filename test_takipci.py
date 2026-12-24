@@ -13,6 +13,11 @@ class TakipTesti(unittest.TestCase):
         t.adim(set(), 12)
         self.assertEqual(t.adim({ISTEMCI}, 16), ["ac"])
 
+    def test_mac_baslayinca_serit_bir_kez_acilir(self):
+        t = Takip()
+        t.adim({ISTEMCI}, 0)
+        self.assertEqual([t.adim({ISTEMCI, OYUN}, s) for s in (4, 8)], [["serit"], []])
+
     def test_mac_bitince_uc_kez_dener(self):
         t = Takip()
         t.adim({ISTEMCI, OYUN}, 0)

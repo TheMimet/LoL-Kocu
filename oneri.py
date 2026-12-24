@@ -185,6 +185,13 @@ def takima_gore(ad, rakipler, takim, veri):
     return iyi, kotu
 
 
+def hasar_dengesi(sampiyonlar, istat):
+    """Takımın beklenen hasarının [fiziksel, büyü, gerçek] payları, üst lig ortalamalarından. Üçten az şampiyon biliniyorsa None"""
+    H = [istat["hasar"][k][1:] for k in sampiyonlar if k in istat.get("hasar", {})]
+    toplam = [sum(x) for x in zip(*H)]
+    return [round(x / sum(toplam), 3) for x in toplam] if len(H) >= 3 else None
+
+
 def basari(maclar):
     """(puan, artılar, eksiler): oyuncunun bu şampiyon ve roldeki sonuçları. Az maçta puan ortaya çekilir."""
     n = len(maclar)
@@ -283,7 +290,7 @@ def oner(rol, rakip, maclar, veri, kapali=(), ben="", rakipler=(), takim=()):
     return {"yama": veri["yama"], "rakip": veri["sampiyon"][rakip][0] if rakip else None, "bilinen": bool(kayit),
             "etiketler": [ETIKET[e] for e in etiketler], "uyari": uyari,
             "ipuclari": [m for e, m in IPUCU[rol].items() if e in etiketler],
-            "takimda": len(rakipler), "istat": {k: istat[k] for k in ("yama", "mac", "tarih")},
+            "takimda": len(rakipler), "denge": {"rakip": hasar_dengesi(rakipler, istat), "takim": hasar_dengesi({*takim, ben}, istat)}, "istat": {k: istat[k] for k in ("yama", "mac", "tarih")},
             "secenekler": [k for i, k in enumerate(sirali) if i < 12 or k["ustun"] or k["mac"] > 1]}
 
 

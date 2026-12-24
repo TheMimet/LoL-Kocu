@@ -38,7 +38,7 @@ DONUSEN = {3042: 3004, 3040: 3003, 3121: 3119}  # maçta kendiliğinden dönüş
 KIRILIM = threading.Lock()
 
 
-YENILIK = lambda v: (v["tarih"], v["mac"])  # aynı gün daha çok maçla yeniden özetlenebilir
+YENILIK = lambda v: (v["tarih"], v["mac"], len(v))  # aynı gün daha çok maçla ya da yeni bir ölçümle yeniden özetlenebilir
 
 
 def yukle():
@@ -80,7 +80,7 @@ def ayikla(mac):
                         sorted({p[f"item{i}"] for i in range(6)} | {p.get("roleBoundItem", 0)}), sorted((p["summoner1Id"], p["summoner2Id"]))])
     if sorted(k[1] for k in kisiler) != sorted([*lolkoc.ROL] * 2):
         return None
-    return {"id": mac["metadata"]["matchId"], "yama": ".".join(b["gameVersion"].split(".")[:2]), "k": kisiler,
+    return {"id": mac["metadata"]["matchId"], "yama": ".".join(b["gameVersion"].split(".")[:2]), "sure": b["gameDuration"] // 60, "k": kisiler,
             "yasak": sorted({y["championId"] for t in b["teams"] for y in t["bans"]} - {-1})}
 
 
@@ -243,6 +243,17 @@ def yasaklar(maclar, no):
     return {"yasakMac": len(kayit), "yasak": dict(Counter(no[str(k)] for y in kayit for k in y if str(k) in no).most_common())}
 
 
+def hasarlar(maclar, no):
+    """Çizelgesi olan maçlardan, şampiyonun rakip şampiyonlara maç başına ortalama hasarı: [maç, fiziksel, büyü, gerçek]"""
+    toplam = defaultdict(lambda: [0, 0, 0, 0])
+    for m in maclar:
+        for k, z in zip(m["k"], m.get("z", ())):
+            t = toplam[no.get(str(k[0]))]
+            for i, x in enumerate((1, *z[3])):
+                t[i] += x
+    return {ad: [n, *(round(x / n) for x in h)] for ad, (n, *h) in toplam.items() if ad and n >= EN_AZ_CIZELGE}
+
+
 def ikililer(maclar, no):
     """Aynı takımda birlikte oynayan şampiyonlar: [[rol, şampiyon, rol, şampiyon, maç, galibiyet]]"""
     sayac = defaultdict(lambda: [0, 0])
@@ -281,7 +292,7 @@ def ozet():
         return print(f"Eldeki özet daha zengin ({eski['yama']}, {eski['mac']} maç), değiştirilmedi")
     oyun = oneri.oyun_verisi(yenile=True)
     turler = esya_turleri(oneri._al(f"/cdn/{oyun['yama']}/data/tr_TR/item.json")["data"])
-    veri = {"yama": yama, "mac": len(secili), "tarih": time.strftime("%Y-%m-%d"), "roller": ozetle(secili, oyun["no"], turler), **yasaklar(secili, oyun["no"]), "sans": sans_katsayilari(secili) or eski.get("sans"), "ikili": ikililer(secili, oyun["no"])}
+    veri = {"yama": yama, "mac": len(secili), "tarih": time.strftime("%Y-%m-%d"), "roller": ozetle(secili, oyun["no"], turler), **yasaklar(secili, oyun["no"]), "sans": sans_katsayilari(secili) or eski.get("sans"), "ikili": ikililer(secili, oyun["no"]), "hasar": hasarlar(secili, oyun["no"])}
     OZET.write_text(json.dumps(veri, separators=(",", ":")), encoding="utf-8")
     print("Özet yazıldı:", yama, len(secili), "maç,", OZET.stat().st_size, "bayt")
 

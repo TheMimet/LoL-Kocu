@@ -75,13 +75,20 @@ class SunucuTesti(unittest.TestCase):
                 self.assertEqual(self.iste("POST", "/api/sec", json.dumps({"sampiyon": ad}), **{"X-Lolkoc": "1"}), (200, {}))
                 g.assert_called_once_with(no)
 
+    def test_serit_ayari(self):
+        with mock.patch("serit.tam_ekran", return_value=True):
+            for deger, acik in ((True, True), (False, False), ("evet", False)):
+                self.assertEqual(self.iste("POST", "/api/serit", json.dumps({"acik": deger}), **{"X-Lolkoc": "1"}), (200, {"acik": acik, "tamEkran": True}))
+            self.assertEqual(self.iste("GET", "/api/oneri?rol=TOP")[1]["serit"], {"acik": False, "tamEkran": True})
+        self.assertEqual(lolkoc.ayarlar()["RIOT_API_KEY"], "eski")  # öbür ayarlar korunur
+
     def test_secim_ucu(self):
         with mock.patch.object(uygulama.istemci, "secim", return_value=None):
             self.assertEqual(self.iste("GET", "/api/secim"), (200, None))
         s = {"rol": "TOP", "ben": 54, "rakipler": [98], "kapali": [106, 999999], "sende": []}
         with mock.patch.object(uygulama.istemci, "secim", return_value=s):
             self.assertEqual(self.iste("GET", "/api/secim")[1],
-                             {"rol": "TOP", "ben": "Malphite", "rakipler": ["Shen"], "rakip": "Shen", "kapali": ["Volibear"], "secebilir": False, "takim": []})
+                             {"rol": "TOP", "ben": "Malphite", "rakipler": ["Shen"], "rakip": "Shen", "kapali": ["Volibear"], "secebilir": False, "takim": [], "yasakta": False, "niyet": []})
         with mock.patch.object(uygulama.istemci, "secim", return_value={**s, "sende": [54, 106]}):  # Shen (98) onda yok
             self.assertEqual(self.iste("GET", "/api/secim")[1]["kapali"], ["Shen", "Volibear"])
         v = self.iste("GET", "/api/oneri?rol=TOP&rakip=Shen&kapali=Volibear&ben=Teemo")[1]

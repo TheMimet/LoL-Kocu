@@ -61,6 +61,11 @@ def _sira(s):
                  if a["actorCellId"] == s["localPlayerCellId"] and a["type"] == "pick" and not a["completed"]), None)
 
 
+def _yasakta(s):
+    """Oyuncunun henüz tamamlamadığı yasaklama hamlesi var mı"""
+    return any(a["actorCellId"] == s["localPlayerCellId"] and a["type"] == "ban" and not a["completed"] for grup in s.get("actions", []) for a in grup)
+
+
 def _kapali(s):
     """Yasaklanan ve başkasının aldığı şampiyonlar. Dereceli seçimde "bans" boş gelir, yasaklar "actions" içindedir."""
     yasak = s.get("bans", {})
@@ -100,7 +105,8 @@ def secim():
         return None
     ben = next((o for o in s["myTeam"] if o["cellId"] == s["localPlayerCellId"]), {})
     return {"rol": ben.get("assignedPosition", "").upper(), "ben": ben.get("championId", 0) or ben.get("championPickIntent", 0),
-            "secebilir": _sira(s) is not None,
+            "secebilir": _sira(s) is not None, "yasakta": _yasakta(s),
+            "niyet": [n for o in s["myTeam"] if o is not ben and (n := o.get("championPickIntent", 0)) > 0],
             "rakipler": [o["championId"] for o in s["theirTeam"] if o.get("championId", 0) > 0],
             "takim": [o["championId"] for o in s["myTeam"] if o is not ben and o.get("championId", 0) > 0],
             "kapali": _kapali(s), "sende": sende}

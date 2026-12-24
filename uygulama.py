@@ -139,7 +139,7 @@ def hedef(maclar, rol):
     if len(rolde) >= 8:
         cift = rolde
     o = lolkoc.oncelikler(cift)
-    return o and {"ad": lolkoc.COZUM[o[0][0]][0], "cozum": lolkoc.COZUM[o[0][0]][1],
+    return o and {"kod": o[0][0], "ad": lolkoc.COZUM[o[0][0]][0], "cozum": lolkoc.COZUM[o[0][0]][1],
                   "rol": lolkoc.ROL[rol] if cift is rolde else "", "mac": len(cift), "kez": o[0][1],
                   "son": [[a["ben"]["sampiyon"], a["ben"]["kazandi"], a["hata"].get(o[0][0])] for a, _ in cift[:5]]} or None
 
@@ -177,6 +177,11 @@ def canli_mac(m):
                 for p, a, r in zip(grup, anahtarlar, roller)]
         kisiler += sorted(yeni, key=lambda p: list(lolkoc.ROL).index(p["rol"])) if vadi else yeni
     return {**m, "kisiler": kisiler, "sira": SIRA.get(m["kuyruk"], "Diğer")}
+
+
+def serit_durumu():
+    import serit  # serit de bu modülü kullanır
+    return {"acik": serit.acik(), "tamEkran": serit.tam_ekran()}
 
 
 def notlar():
@@ -289,7 +294,7 @@ class Istek(BaseHTTPRequestHandler):
         elif u.path == "/api/secim":
             s, no = istemci.secim(), oyun_verisi()["no"]
             ad = lambda n: no.get(str(n), "")
-            self.yanit(200, s and {"rol": s["rol"] if s["rol"] in lolkoc.ROL else "", "ben": ad(s["ben"]), "secebilir": s.get("secebilir", False),
+            self.yanit(200, s and {"rol": s["rol"] if s["rol"] in lolkoc.ROL else "", "ben": ad(s["ben"]), "secebilir": s.get("secebilir", False), "yasakta": s.get("yasakta", False), "niyet": [ad(n) for n in s.get("niyet", []) if ad(n)],
                                    "rakipler": (r := [ad(n) for n in s["rakipler"] if ad(n)]),
                                    "rakip": oneri.rakip_tahmin(s["rol"], r), "takim": [ad(n) for n in s.get("takim", []) if ad(n)],
                                    # sende boşsa istemci listeyi henüz hazırlamamıştır
@@ -320,7 +325,7 @@ class Istek(BaseHTTPRequestHandler):
             return self.yanit(200, oneri.guclular(rol, maclar, veri))
         self.yanit(200, {**oneri.oner(rol, rakip, maclar, veri, q.get("kapali", "").split(","), q.get("ben", ""),
                                       q.get("rakipler", "").split(","), q.get("takim", "").split(",")),
-                         "hedef": hedef(maclar, rol), "gecmis": gecmis(maclar, rol, rakip, veri),
+                         "hedef": hedef(maclar, rol), "serit": serit_durumu(), "ban": oneri.guclular(rol, maclar, veri)["ban"], "gecmis": gecmis(maclar, rol, rakip, veri),
                          "not": notlar().get(f"{rol}/{rakip}", ""),
                          "roller": [[r, lolkoc.ROL[r]] for r in lolkoc.ROL], "notlu": list(oneri.RAKIP[rol]),
                          "rakipAnahtar": rakip,
@@ -373,6 +378,9 @@ class Istek(BaseHTTPRequestHandler):
                 if not guncelleme.HAZIR:
                     raise lolkoc.Hata("Güncelleme henüz hazır değil.")
                 self.yanit(200, {"kuruluyor": guncelle_ve_ac(self.govde().get("oto", False)) is not False})
+            elif self.path == "/api/serit":
+                lolkoc.ayar_yaz(SERIT="1" if self.govde()["acik"] is True else "0")
+                self.yanit(200, serit_durumu())
             elif self.path == "/api/anahtar":
                 anahtar_yaz(self.govde()["anahtar"].strip())
                 self.yanit(200, {})

@@ -90,6 +90,15 @@ class Meta(unittest.TestCase):
         c = meta.cizelge_ozeti({"info": {"frames": [kare(0, olay), kare(700)]}})
         self.assertEqual((c["f"], c["z"][0], c["z"][1][0]), ([0, 700], ["QE", [1054, 2003], [1001, 3031], [1, 1, 1]], ""))
 
+    def test_hasar_dengesi(self):
+        z = [["", [], [], [100 * i, 300, 0]] for i in range(10)]
+        no = {str(n): f"s{n}" for n in range(10)}
+        H = meta.hasarlar([{"k": [[n] for n in range(10)], "z": z}] * 20 + [{"k": [[0]] * 10}], no)
+        self.assertEqual((H["s2"], len(H)), ([20, 200, 300, 0], 10))
+        self.assertEqual(oneri.hasar_dengesi(["s1", "s2", "s3", "yok"], {"hasar": H}), [.4, .6, 0])
+        self.assertIsNone(oneri.hasar_dengesi(["s1", "s2"], {"hasar": H}))
+        self.assertIsNone(oneri.hasar_dengesi(["s1", "s2", "s3"], {}))  # eski özet
+
     def test_oynanis(self):
         self.assertEqual(meta.yetenek_onceligi("QEWQQRQEQEREE"), "QEW")
         turler = {3031: (3031, "esya"), 3004: (3004, "esya"), 3006: (3006, "bot")}
