@@ -1,6 +1,6 @@
 """Oyunun üstünde, tıklamayı geçiren iki pencere.
 
-Yükleme ekranı: iki takımın herkese açık lig, ustalık, büyü ve temel rün bilgisi (canli.py); adını gizleyen gizli kalır, maç başlayınca kapanır.
+Yükleme ekranı: herkesin lig, galibiyet ve ustalık bilgisi (canli.py) oyundaki kendi kartının üstünde; adını gizleyen gizli kalır, maç başlayınca kapanır.
 Oyun içi şerit: maçın hedefi, kendi CS hızın ve ölüm sayın. Yalnızca oyunun resmî Live Client Data API'sini okur; oyunun belleğine
 ve penceresine dokunmaz. Maçta rakip bilgisi, bekleme süresi ya da "şimdi şunu yap" uyarısı gösterilmez (Riot kuralları).
 """
@@ -13,7 +13,6 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
 from ctypes import wintypes
 
 import canli
@@ -25,10 +24,11 @@ import uygulama
 ADRES = "https://127.0.0.1:2999/liveclientdata/allgamedata"
 KILIT_PORT = 47656
 OYUN_SINIFI = "RiotWindowClass"
-CDN = "https://ddragon.leagueoflegends.com/cdn/"
 ZEMIN, YAZI, SOLUK, VURGU = "#11110f", "#f4f0e6", "#b3ada0", "#ff4d27"
 YAZITIPI = "Bahnschrift SemiBold Condensed"
-EN, SATIR, BASLIK = 600, 62, 40  # yükleme ekranında bir takımın eni, bir oyuncunun ve başlığın boyu; 1080 satırlık ekranda piksel
+# Yükleme ekranındaki kartlar, 1920x1080'de piksel (16.12 sürümünün ekran görüntüsünden ölçüldü): sıranın ortası, iki kartın
+# ve iki takımın arası; bilginin eni ve alt kenarı (şampiyon adının hemen üstü)
+ORTA, ARA, SIRA_ARASI, EN, ALT = 955, 296, 523, 248, 406
 EN_AZ_MAC = 5  # ortalama yazmak için bu rolde gereken maç
 HEDEF = {
     "olum": "En fazla 5 ölüm", "1v1": "Bire bir dövüşten önce can, seviye ve eşya farkına bak", "yakalanma": "Görüşsüz alana tek başına girme",
@@ -110,27 +110,46 @@ def oyun_yeri():
     return n.x, n.y, r.right, r.bottom
 
 
-def takimlar(m):
-    """Yükleme ekranında gösterilecek iki takım, oyuncununki önce; iki takımlı olmayan modlarda None"""
-    ben = next((k for k in m["kisiler"] if k["ben"]), None)
-    A, B = ([k for k in m["kisiler"] if ben and (k["takim"] == ben["takim"]) == b] for b in (True, False))
-    return (A, B) if ben and len({k["takim"] for k in B}) == 1 and max(len(A), len(B)) <= 5 else None
+def kartlar(m, kayit):
+    """[(oyuncu, takım sırası, kaçıncı kart, takımdaki kart sayısı)]. Yerler oyunun kendi kaydından okunur, çünkü Riot rolleri vermez,
+    tahminimiz yanlışsa bilgi başkasının kartına yazılırdı. Kayıt bu maça ait değilse ya da iki takımlı bir mod değilse None"""
+    yer, sayi = {}, {"Order": 0, "Chaos": 0}
+    for takim, no, sampiyon in re.findall(r"Team(Order|Chaos) (\d+)\).* Champion\((\w+)\)", kayit):
+        yer[takim, sampiyon.lower()] = int(no)
+        sayi[takim] = max(sayi[takim], int(no) + 1)
+    sonuc = []
+    for k in m["kisiler"]:
+        takim = "Order" if k["takim"] == 100 else "Chaos"
+        if k["anahtar"]:  # programın henüz tanımadığı yeni şampiyon atlanır
+            if (takim, k["anahtar"].lower()) not in yer:
+                return None
+            sonuc.append((k, int(takim == "Chaos"), yer[takim, k["anahtar"].lower()], sayi[takim]))
+    return sonuc if sonuc and max(sayi.values()) <= 5 else None
+
+
+def oyun_kaydi():
+    """Oyunun en son açılışta yazdığı kayıt dosyası"""
+    try:
+        return max((istemci.kilit_dosyasi().parent / "Logs" / "GameLogs").glob("*/*_r3dlog.txt")).read_text(encoding="utf-8", errors="ignore")
+    except (OSError, ValueError):
+        return ""
 
 
 def kisi_metni(k, kuyruk=0):
-    """Yükleme ekranında bir oyuncunun yazıları: (şampiyon, rol), ad, lig, maç oranı, ustalık, ustalık puanı"""
+    """Bir oyuncunun kartına yazılacaklar; şampiyon, ad, rün ve büyüler kartta zaten var"""
     if k["lig"] is None:
-        return (k["sampiyon"], k["rolAd"]), "Adını gizliyor", "", "", "", ""
+        return ["Adını gizliyor"]
     sira = ("esnek", "solo") if kuyruk == 440 else ("solo", "esnek")
     ad = next((s for s in sira if k["lig"].get(s)), None)
     l = k["lig"].get(ad) or {}
     n = l.get("g", 0) + l.get("m", 0)
     ayni, karsi = k["tanisik"]["ayni"], k["tanisik"]["karsi"]
-    once = [f"birlikte {ayni[0]} G {ayni[1] - ayni[0]} M"] if ayni[1] else [f"ona karşı {karsi[0]} G {karsi[1] - karsi[0]} M"] if karsi[1] else []
     p = k["ustalik"]["puan"]
-    return ((k["sampiyon"], k["rolAd"]), ", ".join([k["kimlik"].split("#")[0], *(once if not k["ben"] else [])]),
-            f"{l['ad']}, {l['lp']} LP" if l else "Derecesiz", (f"%{100 * l['g'] / n:.0f} galibiyet, {n} maç" if n else "") + (" (Esnek)" if ad == "esnek" and kuyruk != 440 else ""),
-            f"Ustalık {k['ustalik']['seviye']}" if p else "İlk maçı", f"{p // 1000} bin puan" if p >= 1000 else f"{p} puan" if p else "")
+    return [x for x in (
+        f"{l['ad']}, {l['lp']} LP" if l else "Derecesiz",
+        n and f"%{100 * l['g'] / n:.0f} galibiyet, {n} maç" + (" (Esnek)" if ad == "esnek" and kuyruk != 440 else ""),
+        f"Ustalık {k['ustalik']['seviye']}, " + (f"{p // 1000} bin puan" if p >= 1000 else f"{p} puan") if p else "Bu şampiyonla ilk maçı",
+        not k["ben"] and (f"Birlikte {ayni[0]} G {ayni[1] - ayni[0]} M" if ayni[1] else karsi[1] and f"Ona karşı {karsi[0]} G {karsi[1] - karsi[0]} M")) if x]
 
 
 def canli_oku():
@@ -148,32 +167,16 @@ def canli_oku():
     return m if m and m.get("kisiler") else None
 
 
-def resimler(m):
-    """{adres: PNG}; inmeyen resim boş kalır"""
-    yama = uygulama.oyun_verisi()["yama"]
-    yol = {x for k in m["kisiler"] for x in [k["anahtar"] and f"{yama}/img/champion/{k['anahtar']}.png", *(f"img/{r[1]}" for r in k["run"][:1]), *(f"{yama}/img/spell/{b[1]}.png" for b in k["buyu"])] if x}
-
-    def al(y):
-        try:
-            with urllib.request.urlopen(CDN + y, timeout=6) as c:
-                return y, c.read()
-        except OSError:
-            return y, None
-    with ThreadPoolExecutor(8) as h:
-        return yama, {y: v for y, v in h.map(al, yol) if v}
-
-
 def yukleme_oku(kutu):
     """Arka planda: Riot maçı yayımlayana ya da maç başlayana kadar dener, sonucu kutuya koyar."""
-    bas = time.monotonic()
+    bas, m = time.monotonic(), None
     while not kutu.get("bitti"):
-        m = canli_oku()
-        if m:
-            if takimlar(m):
-                kutu["resim"] = resimler(m)
-                kutu["mac"] = m
-                import takipci  # takipçi de bu modülü kullanır
-                takipci.yaz(f"yükleme ekranı bilgisi {time.monotonic() - bas:.0f}. saniyede hazır")
+        m = m or canli_oku()
+        k = m and kartlar(m, oyun_kaydi())
+        if k:
+            kutu["kart"] = [(kisi_metni(kisi, m["kuyruk"]), *yer) for kisi, *yer in k]
+            import takipci  # takipçi de bu modülü kullanır
+            takipci.yaz(f"yükleme ekranı bilgisi {time.monotonic() - bas:.0f}. saniyede hazır")
             return
         time.sleep(3)
 
@@ -205,46 +208,24 @@ class Pencere:
             return t, yer[0] + 12, yer[1] + 12
         self._bas(self.serit, (yer, ust, alt), ciz)
 
-    def yukleme_goster(self, yer, kutu):
-        """İki takım yan yana, oyunun ortasında; oyunun boyuna göre ölçeklenir"""
+    def yukleme_goster(self, yer, kart):
+        """Her oyuncunun bilgisi kendi kartında, şampiyon adının üstünde; oyunun boyuna göre ölçeklenir"""
         x, y, en, boy = yer
+        o = min(boy / 1080, en / 1920)
 
         def ciz():
-            o = min(boy / 1080, en / (2 * EN + 40))
-            A, B = takimlar(kutu["mac"])
-            t = katman.Tuval(round(2 * EN * o), round((BASLIK + SATIR * max(len(A), len(B)) + 8) * o), ZEMIN)
-            for sutun, (ad, L) in enumerate((("Senin takımın", A), ("Rakip", B))):
-                self._takim(t, sutun * EN, ad, L, o, kutu)
-            return t, x + (en - t.w) // 2, y + (boy - t.h) // 2
+            t = katman.Tuval(en, boy)
+            h = (16 + 26 + 19 * (max(len(m) for m, *_ in kart) - 1)) * o  # kutular eşit boyda dursun
+            for metin, sira, i, n in kart:
+                orta = en / 2 + (ORTA - 960 + ARA * (i - (n - 1) / 2)) * o
+                ust = boy / 2 + (ALT + SIRA_ARASI * sira - 540) * o - h
+                t.dolgu(orta - EN / 2 * o, ust, EN * o, h, ZEMIN)
+                satir = ust + (h - (26 + 19 * (len(metin) - 1)) * o) / 2
+                for j, m in enumerate(metin):
+                    bicim = (YAZITIPI, 22 * o) if j == 0 else ("Segoe UI", max(9, 14 * o))
+                    t.yazi(orta - t.olc(m, *bicim)[0] / 2, satir + (13 if j == 0 else 16 + 19 * j) * o, m, *bicim, SOLUK if j else YAZI)
+            return t, x, y
         self._bas(self.yukleme, yer, ciz)
-
-    def _takim(self, t, sol, ad, L, o, kutu):
-        yama, png = kutu["resim"]
-
-        def yaz(x, y, metin, boy, renk=YAZI, baslik=False, en=4000):
-            return t.yazi((sol + x) * o, y * o, metin, YAZITIPI if baslik else "Segoe UI", max(9, boy * o), renk, en * o) / o - sol
-
-        def ciz(x, y, yol, boy):
-            if yol in png:
-                t.resim((sol + x) * o, y * o, png[yol], boy * o)
-        yaz(14, BASLIK / 2 + 1, ad, 22, baslik=True)
-        for i, k in enumerate(L):
-            y = BASLIK + SATIR * i + SATIR / 2
-            t.dolgu((sol + 14) * o, (y - SATIR / 2) * o, (EN - 28) * o, max(1, o), "#3a3934")
-            if k["ben"]:
-                t.dolgu(sol * o, (y - SATIR / 2) * o, 5 * o, SATIR * o, VURGU)
-            (sampiyon, rol), kim, lig, oran, ustalik, puan = kisi_metni(k, kutu["mac"]["kuyruk"])
-            ciz(14, y, f"{yama}/img/champion/{k['anahtar']}.png", 48)
-            yaz(yaz(74, y - 11, sampiyon, 21, baslik=True) + 8, y - 10, rol, 13, SOLUK)
-            yaz(74, y + 12, kim, 13, SOLUK, en=196)
-            yaz(278, y - 11, lig, 15)
-            yaz(278, y + 12, oran, 13, SOLUK)
-            yaz(436, y - 11, ustalik, 15)
-            yaz(436, y + 12, puan, 13, SOLUK)
-            for j, b in enumerate(k["buyu"][:2]):
-                ciz(530, y - 12 + 24 * j, f"{yama}/img/spell/{b[1]}.png", 21)
-            if k["run"]:
-                ciz(556, y, f"img/{k['run'][0][1]}", 32)
 
 
 def calistir():
@@ -273,8 +254,8 @@ def calistir():
             pencere.goster(yer, *satirlar(p, veri["gameData"]["gameTime"], hazir, hiz))
         else:
             pencere.serit.gizle()
-        if yer and kutu.get("mac") and not kutu["bitti"]:
-            pencere.yukleme_goster(yer, kutu)
+        if yer and kutu.get("kart") and not kutu["bitti"]:
+            pencere.yukleme_goster(yer, kutu["kart"])
         else:
             pencere.yukleme.gizle()
         katman.mesajlar()

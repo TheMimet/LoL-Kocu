@@ -7,7 +7,7 @@ import ctypes
 from ctypes import wintypes
 
 P, I, F = ctypes.c_void_p, ctypes.c_int, ctypes.c_float
-user32, gdi32, gdiplus, shlwapi = (ctypes.WinDLL(x) for x in ("user32", "gdi32", "gdiplus", "shlwapi"))
+user32, gdi32, gdiplus = (ctypes.WinDLL(x) for x in ("user32", "gdi32", "gdiplus"))
 # en üstte, tıklama geçer, görev çubuğunda yok, katmanlı, etkinleşmez
 STIL = 0x8 | 0x20 | 0x80 | 0x80000 | 0x8000000
 
@@ -28,7 +28,6 @@ _dc = _bagla(gdi32, "CreateCompatibleDC", P, P)
 _dc_sil = _bagla(gdi32, "DeleteDC", I, P)
 _sec = _bagla(gdi32, "SelectObject", P, P, P)
 _sil = _bagla(gdi32, "DeleteObject", I, P)
-_akis = _bagla(shlwapi, "SHCreateMemStream", P, ctypes.c_char_p, wintypes.UINT)
 
 
 class Kutu(ctypes.Structure):
@@ -63,8 +62,8 @@ def hazirla():
 
 
 class Tuval:
-    """Çizim yüzeyi. Yazı ve resimlerde y, satırın ortasıdır."""
-    def __init__(self, w, h, zemin):
+    """Çizim yüzeyi; zemin verilmezse saydamdır. Yazılarda y, satırın ortasıdır."""
+    def __init__(self, w, h, zemin=None):
         self.w, self.h, self.fontlar = w, h, {}
         self.bit = _al("GdipCreateBitmapFromScan0", w, h, 0, 0xE200B, None)
         self.g = _al("GdipGetImageGraphicsContext", self.bit)
@@ -75,7 +74,8 @@ class Tuval:
         self.bicim = _al("GdipCloneStringFormat", genel)
         _g("GdipSetStringFormatFlags", self.bicim, 0x1000)  # tek satır
         _g("GdipSetStringFormatTrimming", self.bicim, 3)  # sığmayan yazı üç noktayla biter
-        self.dolgu(0, 0, w, h, zemin)
+        if zemin:
+            self.dolgu(0, 0, w, h, zemin)
 
     def dolgu(self, x, y, w, h, renk):
         f = _al("GdipCreateSolidFill", _argb(renk))
@@ -105,17 +105,6 @@ class Tuval:
         _g("GdipDrawString", self.g, ctypes.c_wchar_p(metin), -1, self._font(aile, boy), ctypes.byref(Kutu(x, y - h / 2, min(en, w + 2), h + 1)), self.bicim, f)
         _g("GdipDeleteBrush", f)
         return x + min(w, en)
-
-    def resim(self, x, y, png, boy):
-        akis = _akis(png, len(png))
-        try:
-            r = _al("GdipLoadImageFromStream", P(akis))
-        except OSError:  # bozuk resim boş kalır
-            r = None
-        if r:
-            _g("GdipDrawImageRectI", self.g, r, round(x), round(y - boy / 2), round(boy), round(boy))
-            _g("GdipDisposeImage", r)
-        ctypes.WINFUNCTYPE(ctypes.c_ulong)(2, "Release")(P(akis))
 
     def sil(self):
         for f in self.fontlar.values():

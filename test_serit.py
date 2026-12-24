@@ -66,18 +66,35 @@ class SeritTesti(unittest.TestCase):
         with mock.patch.object(serit.uygulama, "hedef", return_value=None):
             self.assertIsNone(serit.hazirlik([], "TOP")["hedef"])
 
-    def test_yukleme_ekrani(self):
+    def test_kisi_metni(self):
         lig = {"solo": {"ad": "Altın II", "lp": 45, "g": 60, "m": 40}, "esnek": None}
-        k = {"ben": False, "takim": 100, "kimlik": "Ad#TR1", "sampiyon": "Ivern", "rolAd": "Orman", "lig": lig, "ustalik": {"seviye": 7, "puan": 120500}, "tanisik": {"ayni": [3, 5], "karsi": [0, 0]}}
-        self.assertEqual(serit.kisi_metni(k), (("Ivern", "Orman"), "Ad, birlikte 3 G 2 M", "Altın II, 45 LP", "%60 galibiyet, 100 maç", "Ustalık 7", "120 bin puan"))
-        gizli = {**k, "kimlik": "", "lig": None, "ustalik": None}
-        self.assertEqual(serit.kisi_metni(gizli)[1:], ("Adını gizliyor", "", "", "", ""))
+        k = {"ben": False, "lig": lig, "ustalik": {"seviye": 7, "puan": 120500}, "tanisik": {"ayni": [3, 5], "karsi": [0, 0]}}
+        self.assertEqual(serit.kisi_metni(k), ["Altın II, 45 LP", "%60 galibiyet, 100 maç", "Ustalık 7, 120 bin puan", "Birlikte 3 G 2 M"])
+        self.assertEqual(len(serit.kisi_metni({**k, "ben": True})), 3)
+        self.assertEqual(serit.kisi_metni({**k, "lig": None, "ustalik": None}), ["Adını gizliyor"])
         yeni = {**k, "lig": {"solo": None, "esnek": lig["solo"]}, "ustalik": {"seviye": 0, "puan": 0}, "tanisik": {"ayni": [0, 0], "karsi": [1, 2]}}
-        self.assertEqual(serit.kisi_metni(yeni)[1:], ("Ad, ona karşı 1 G 1 M", "Altın II, 45 LP", "%60 galibiyet, 100 maç (Esnek)", "İlk maçı", ""))
-        self.assertEqual(serit.kisi_metni({**k, "lig": {"solo": None, "esnek": None}})[2:4], ("Derecesiz", ""))
-        ben, rakip = {**k, "ben": True, "takim": 200}, {**k, "takim": 100}
-        self.assertEqual([len(t) for t in serit.takimlar({"kisiler": [rakip, rakip, ben]})], [1, 2])
-        self.assertIsNone(serit.takimlar({"kisiler": [ben, rakip, {**k, "takim": 300}]}))  # Arena
+        self.assertEqual(serit.kisi_metni(yeni), ["Altın II, 45 LP", "%60 galibiyet, 100 maç (Esnek)", "Bu şampiyonla ilk maçı", "Ona karşı 1 G 1 M"])
+        self.assertEqual(serit.kisi_metni(yeni, 440)[1], "%60 galibiyet, 100 maç")
+        self.assertEqual(serit.kisi_metni({**k, "lig": {"solo": None, "esnek": None}, "tanisik": {"ayni": [0, 0], "karsi": [0, 0]}}), ["Derecesiz", "Ustalık 7, 120 bin puan"])
+
+    def test_kartlar_oyunun_sirasiyla(self):
+        satir = "000002.317| ALWAYS|  ROST| CONNECTION READY | Team{} {}) 'Ad (x)#EUW'{} - Champion({}) SkinID(0) TeamBuilderRole(NONE) PUUID() ConnectionState(Connected)"
+        kayit = "\n".join(satir.format(*x) for x in (("Order", 0, "", "FiddleSticks"), ("Order", 1, "", "Jinx"), ("Chaos", 0, " **LOCAL**", "Jinx")))
+        kisi = lambda takim, anahtar: {"takim": takim, "anahtar": anahtar}
+        mac = {"kisiler": [kisi(100, "Jinx"), kisi(100, "Fiddlesticks"), kisi(200, "Jinx")]}
+        self.assertEqual([(k["anahtar"], *yer) for k, *yer in serit.kartlar(mac, kayit)], [("Jinx", 0, 1, 2), ("Fiddlesticks", 0, 0, 2), ("Jinx", 1, 0, 1)])
+        self.assertEqual(len(serit.kartlar({"kisiler": [*mac["kisiler"][:2], kisi(200, "")]}, kayit)), 2)  # tanınmayan yeni şampiyon
+        self.assertIsNone(serit.kartlar({"kisiler": [kisi(100, "Ashe")]}, kayit))  # önceki maçın kaydı
+        self.assertIsNone(serit.kartlar(mac, ""))
+        self.assertIsNone(serit.kartlar(mac, kayit + "\n" + satir.format("Order", 5, "", "Ashe")))  # takımı 5 kişiden büyük mod
+
+    def test_oyun_kaydi_en_yenisi(self):
+        with tempfile.TemporaryDirectory() as k, mock.patch.object(serit.istemci, "kilit_dosyasi", return_value=Path(k) / "lockfile"):
+            self.assertEqual(serit.oyun_kaydi(), "")
+            for ad in ("2026-12-24T23-41-38", "2026-12-25T00-08-19", "2026-12-23T10-00-00"):
+                (Path(k) / "Logs" / "GameLogs" / ad).mkdir(parents=True)
+                (Path(k) / "Logs" / "GameLogs" / ad / f"{ad}_r3dlog.txt").write_text(ad, encoding="utf-8")
+            self.assertEqual(serit.oyun_kaydi(), "2026-12-25T00-08-19")
 
     def test_pencere_odaga_dokunmaz(self):
         # Ayrı süreçte: Windows yeni açılan programın ilk penceresine öne geçme hakkı verir, en zor durum budur
