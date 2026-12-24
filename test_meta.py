@@ -69,6 +69,29 @@ class Meta(unittest.TestCase):
                 meta.indir()
                 self.assertEqual((meta.yukle()["mac"], ag.call_count), (beklenen, 1))
 
+    def test_yama_gecisi(self):
+        y = lambda **s: [{"yama": k[1:].replace("_", ".")} for k, n in s.items() for _ in range(n)]
+        with mock.patch.object(meta, "EN_AZ_YAMA", 5):
+            self.assertEqual(meta.yama_sec(y(y16_9=9, y16_10=4)), ("16.9", ["16.10", "16.9"]))  # yeni yamada maç az: eskisi kalır
+            self.assertEqual(meta.yama_sec(y(y16_9=9, y16_10=5)), ("16.10", ["16.10"]))
+            self.assertEqual(meta.yama_sec(y(y16_9=3, y16_10=2))[0], "16.9")
+
+    def test_zengin_ozet_ezilmez(self):
+        import json, tempfile
+        from pathlib import Path
+        for eski, beklenen in ((("1.1", 50), ("1.1", 50)), (("1.1", 2), ("1.1", 3)), (("1.0", 50), ("1.1", 3))):
+            with tempfile.TemporaryDirectory() as t, mock.patch.object(lolkoc, "KOD", Path(t)), mock.patch.object(meta, "OZET", Path(t) / "meta.json"), \
+                    mock.patch.object(meta, "HAM", Path(t) / "ham.jsonl"), mock.patch.object(oneri, "oyun_verisi", return_value=self.veri), mock.patch("builtins.print"):
+                meta.OZET.write_text(json.dumps({"yama": eski[0], "mac": eski[1], "tarih": "2026-01-01", "roller": {}}), encoding="utf-8")
+                meta.HAM.write_text((json.dumps(mac(True)) + "\n") * 3, encoding="utf-8")
+                meta.ozet()
+                self.assertEqual((meta.yukle()["yama"], meta.yukle()["mac"]), beklenen)
+
+    def test_reddedilen_anahtar_isi_durdurur(self):
+        with mock.patch.dict("os.environ", RIOT_API_KEY="RGAPI-x"), mock.patch.object(meta, "ARALIK", 0), \
+                mock.patch.object(lolkoc, "istek", side_effect=lolkoc.Hata("403")), self.assertRaises(lolkoc.Hata):
+            meta.topla(1)
+
     def test_gecersiz_run_elenir(self):
         self.assertIsNone(oneri.meta_sayfa([10, 5, [8000, 1, 9111, 9104, 8299], *FETIH[1:]], 10, self.veri))
 

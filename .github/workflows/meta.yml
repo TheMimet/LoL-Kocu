@@ -1,0 +1,46 @@
+name: Meta verisi
+# Her gün üst lig maçlarını toplar ve meta.json'u yeniler; kurulu programlar onu "Maçları güncelle" ile alır.
+# Riot anahtarı deponun gizli ayarlarındadır (Settings > Secrets and variables > Actions > RIOT_API_KEY).
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+    inputs:
+      dakika:
+        description: Kaç dakika toplansın
+        default: '60'
+permissions:
+  contents: write
+concurrency: meta
+jobs:
+  topla:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/cache/restore@v4
+        with:
+          path: meta_ham.jsonl
+          key: meta-ham-${{ github.run_id }}
+          restore-keys: meta-ham-
+      - env:
+          RIOT_API_KEY: ${{ secrets.RIOT_API_KEY }}
+          DAKIKA: ${{ inputs.dakika || '60' }}
+        run: |
+          [ -n "$RIOT_API_KEY" ] || { echo "::warning::RIOT_API_KEY eklenmemiş, toplama atlandı"; exit 0; }
+          python meta.py topla "$DAKIKA"
+      - if: always() && hashFiles('meta_ham.jsonl') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: meta_ham.jsonl
+          key: meta-ham-${{ github.run_id }}-${{ github.run_attempt }}
+      - run: |
+          git diff --quiet meta.json && { echo "Özet değişmedi"; exit 0; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Meta verisi: $(python -c "import json; v = json.load(open('meta.json')); print(v['yama'], v['mac'], 'maç')")" meta.json
+          git pull --rebase origin main
+          git push

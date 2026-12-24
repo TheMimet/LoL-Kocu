@@ -5,8 +5,10 @@
 
 Riot'un istek sınırı bölge başınadır: Kore ve Kuzey Amerika'dan toplandığı için programın kullandığı
 Avrupa sınırına dokunmaz. Oyuncu kimliği saklanmaz. Program özeti kurulumla alır, sonra depodaki yenisini indirir.
+Depodaki özeti her gün .github/workflows/meta.yml yeniler.
 """
 import json
+import os
 import random
 import sys
 import threading
@@ -14,6 +16,7 @@ import time
 import urllib.error
 import urllib.request
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 
 import lolkoc
 
@@ -22,6 +25,7 @@ YERLER = (("kr", "asia"), ("na1", "americas"))
 ARALIK = 1.25  # saniye; sınır 120 saniyede 100 istek
 ADRES = "https://raw.githubusercontent.com/TheMimet/LoL-Kocu/main/meta.json"
 EN_AZ_SAYFA, EN_AZ_ESLESME = 10, 20
+EN_AZ_YAMA = 1500  # yeni yamaya bu kadar maç birikince geçilir
 KIRILIM = threading.Lock()
 
 
@@ -69,8 +73,8 @@ def ayikla(mac):
 
 
 def topla(dakika):
-    anahtar = lolkoc.ayarlar()["RIOT_API_KEY"]
-    var = {json.loads(x)["id"] for x in HAM.open(encoding="utf-8")} if HAM.exists() else set()
+    anahtar = os.environ.get("RIOT_API_KEY") or lolkoc.ayarlar()["RIOT_API_KEY"]
+    var = {json.loads(x)["id"] for x in HAM.read_text(encoding="utf-8").splitlines()} if HAM.exists() else set()
     bitis = time.time() + dakika * 60
 
     def bolge(sunucu, kita):
@@ -99,9 +103,8 @@ def topla(dakika):
                     with KIRILIM, HAM.open("a", encoding="utf-8") as f:
                         f.write(json.dumps(m, separators=(",", ":")) + "\n")
 
-    isler = [threading.Thread(target=bolge, args=y) for y in YERLER]
-    [i.start() for i in isler]
-    [i.join() for i in isler]
+    with ThreadPoolExecutor() as havuz:
+        list(havuz.map(lambda y: bolge(*y), YERLER))  # anahtar reddedilirse hata burada yükselir
 
 
 def ozetle(maclar, no):
@@ -136,14 +139,31 @@ def ozetle(maclar, no):
     return roller
 
 
+def yama_sec(maclar):
+    """(özetlenecek yama, saklanacak yamalar): yeterli maçı olan en yeni yama, hiçbirinde yoksa en çok maçı olan"""
+    say = Counter(m["yama"] for m in maclar)
+    sirali = sorted(say, key=lambda y: [*map(int, y.split("."))], reverse=True)
+    secili = next((y for y in sirali if say[y] >= EN_AZ_YAMA), max(sirali, key=say.get))
+    return secili, sirali[:sirali.index(secili) + 1]
+
+
 def ozet():
     import oneri
-    maclar = [json.loads(x) for x in HAM.open(encoding="utf-8")]
-    yama = max((m["yama"] for m in maclar), key=lambda y: [*map(int, y.split("."))])
+    maclar = [json.loads(x) for x in HAM.read_text(encoding="utf-8").splitlines()]
+    yama, sakla = yama_sec(maclar)
     secili = [m for m in maclar if m["yama"] == yama]
-    veri = {"yama": yama, "mac": len(secili), "tarih": time.strftime("%Y-%m-%d"), "roller": ozetle(secili, oneri.oyun_verisi()["no"])}
+    print("Eldeki maçlar:", dict(Counter(m["yama"] for m in maclar)), "seçilen yama:", yama)
+    if len(sakla) < len({m["yama"] for m in maclar}):  # biten yamaların maçları artık gerekmiyor
+        gecici = HAM.with_suffix(".tmp")
+        gecici.write_text("".join(json.dumps(m, separators=(",", ":")) + "\n" for m in maclar if m["yama"] in sakla), encoding="utf-8")
+        gecici.replace(HAM)
+    eski = yukle()
+    sira = lambda y, mac: ([*map(int, y.split("."))] if y else [], mac)
+    if sira(yama, len(secili)) <= sira(eski["yama"], eski["mac"]):
+        return print(f"Eldeki özet daha zengin ({eski['yama']}, {eski['mac']} maç), değiştirilmedi")
+    veri = {"yama": yama, "mac": len(secili), "tarih": time.strftime("%Y-%m-%d"), "roller": ozetle(secili, oneri.oyun_verisi(yenile=True)["no"])}
     OZET.write_text(json.dumps(veri, separators=(",", ":")), encoding="utf-8")
-    print(yama, len(secili), "maç; bütün yamalar:", Counter(m["yama"] for m in maclar), OZET.stat().st_size, "bayt")
+    print("Özet yazıldı:", yama, len(secili), "maç,", OZET.stat().st_size, "bayt")
 
 
 if __name__ == "__main__":
