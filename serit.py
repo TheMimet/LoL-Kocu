@@ -1,25 +1,34 @@
-"""Oyun içi şerit: maçın hedefi, kendi CS hızın ve ölüm sayın. Oyunun sol üst köşesinde, tıklamayı geçiren küçük bir pencere.
+"""Oyunun üstünde, tıklamayı geçiren iki pencere.
 
-Yalnızca oyunun resmî Live Client Data API'sini okur; oyunun belleğine ve penceresine dokunmaz. Hedef ve ortalamalar maçtan
-önce bellidir. Rakip bilgisi, bekleme süresi ya da "şimdi şunu yap" uyarısı gösterilmez (Riot kuralları).
+Yükleme ekranı: iki takımın herkese açık lig, ustalık, büyü ve temel rün bilgisi (canli.py); adını gizleyen gizli kalır, maç başlayınca kapanır.
+Oyun içi şerit: maçın hedefi, kendi CS hızın ve ölüm sayın. Yalnızca oyunun resmî Live Client Data API'sini okur; oyunun belleğine
+ve penceresine dokunmaz. Maçta rakip bilgisi, bekleme süresi ya da "şimdi şunu yap" uyarısı gösterilmez (Riot kuralları).
 """
 import ctypes
 import json
 import re
 import socket
 import ssl
+import threading
 import time
+import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from ctypes import wintypes
 
+import canli
 import istemci
+import katman
 import lolkoc
 import uygulama
 
 ADRES = "https://127.0.0.1:2999/liveclientdata/allgamedata"
 KILIT_PORT = 47656
 OYUN_SINIFI = "RiotWindowClass"
-ZEMIN, YAZI, SOLUK = "#11110f", "#f4f0e6", "#b3ada0"
+CDN = "https://ddragon.leagueoflegends.com/cdn/"
+ZEMIN, YAZI, SOLUK, VURGU = "#11110f", "#f4f0e6", "#b3ada0", "#ff4d27"
+YAZITIPI = "Bahnschrift SemiBold Condensed"
+EN, SATIR, BASLIK = 600, 62, 40  # yükleme ekranında bir takımın eni, bir oyuncunun ve başlığın boyu; 1080 satırlık ekranda piksel
 EN_AZ_MAC = 5  # ortalama yazmak için bu rolde gereken maç
 HEDEF = {
     "olum": "En fazla 5 ölüm", "1v1": "Bire bir dövüşten önce can, seviye ve eşya farkına bak", "yakalanma": "Görüşsüz alana tek başına girme",
@@ -89,45 +98,153 @@ def satirlar(p, sn, hazir, hiz):
 
 
 def oyun_yeri():
-    """Oyun öndeyse sol üst köşesi, değilse None"""
+    """Oyun öndeyse sol üst köşesi ve boyutu, değilse None"""
     u = ctypes.windll.user32
     pencere, ad = u.GetForegroundWindow(), ctypes.create_unicode_buffer(64)
     u.GetClassNameW(wintypes.HWND(pencere), ad, 64)
     if ad.value != OYUN_SINIFI:
         return None
-    n = wintypes.POINT(0, 0)
+    n, r = wintypes.POINT(0, 0), wintypes.RECT()
     u.ClientToScreen(wintypes.HWND(pencere), ctypes.byref(n))
-    return n.x, n.y
+    u.GetClientRect(wintypes.HWND(pencere), ctypes.byref(r))
+    return n.x, n.y, r.right, r.bottom
+
+
+def takimlar(m):
+    """Yükleme ekranında gösterilecek iki takım, oyuncununki önce; iki takımlı olmayan modlarda None"""
+    ben = next((k for k in m["kisiler"] if k["ben"]), None)
+    A, B = ([k for k in m["kisiler"] if ben and (k["takim"] == ben["takim"]) == b] for b in (True, False))
+    return (A, B) if ben and len({k["takim"] for k in B}) == 1 and max(len(A), len(B)) <= 5 else None
+
+
+def kisi_metni(k, kuyruk=0):
+    """Yükleme ekranında bir oyuncunun yazıları: (şampiyon, rol), ad, lig, maç oranı, ustalık, ustalık puanı"""
+    if k["lig"] is None:
+        return (k["sampiyon"], k["rolAd"]), "Adını gizliyor", "", "", "", ""
+    sira = ("esnek", "solo") if kuyruk == 440 else ("solo", "esnek")
+    ad = next((s for s in sira if k["lig"].get(s)), None)
+    l = k["lig"].get(ad) or {}
+    n = l.get("g", 0) + l.get("m", 0)
+    ayni, karsi = k["tanisik"]["ayni"], k["tanisik"]["karsi"]
+    once = [f"birlikte {ayni[0]} G {ayni[1] - ayni[0]} M"] if ayni[1] else [f"ona karşı {karsi[0]} G {karsi[1] - karsi[0]} M"] if karsi[1] else []
+    p = k["ustalik"]["puan"]
+    return ((k["sampiyon"], k["rolAd"]), ", ".join([k["kimlik"].split("#")[0], *(once if not k["ben"] else [])]),
+            f"{l['ad']}, {l['lp']} LP" if l else "Derecesiz", (f"%{100 * l['g'] / n:.0f} galibiyet, {n} maç" if n else "") + (" (Esnek)" if ad == "esnek" and kuyruk != 440 else ""),
+            f"Ustalık {k['ustalik']['seviye']}" if p else "İlk maçı", f"{p // 1000} bin puan" if p >= 1000 else f"{p} puan" if p else "")
+
+
+def canli_oku():
+    """Yükleme ekranı bilgisi: program açıksa ondan (Riot'a iki kez sorulmaz), değilse doğrudan. Henüz yoksa None"""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{uygulama.PORT}/api/canli", timeout=60) as y:
+            m = json.load(y)
+    except urllib.error.HTTPError:
+        return None
+    except OSError:
+        try:
+            m = uygulama.canli_mac(canli.simdi())
+        except (lolkoc.Hata, OSError):
+            return None
+    return m if m and m.get("kisiler") else None
+
+
+def resimler(m):
+    """{adres: PNG}; inmeyen resim boş kalır"""
+    yama = uygulama.oyun_verisi()["yama"]
+    yol = {x for k in m["kisiler"] for x in [k["anahtar"] and f"{yama}/img/champion/{k['anahtar']}.png", *(f"img/{r[1]}" for r in k["run"][:1]), *(f"{yama}/img/spell/{b[1]}.png" for b in k["buyu"])] if x}
+
+    def al(y):
+        try:
+            with urllib.request.urlopen(CDN + y, timeout=6) as c:
+                return y, c.read()
+        except OSError:
+            return y, None
+    with ThreadPoolExecutor(8) as h:
+        return yama, {y: v for y, v in h.map(al, yol) if v}
+
+
+def yukleme_oku(kutu):
+    """Arka planda: Riot maçı yayımlayana ya da maç başlayana kadar dener, sonucu kutuya koyar."""
+    bas = time.monotonic()
+    while not kutu.get("bitti"):
+        m = canli_oku()
+        if m:
+            if takimlar(m):
+                kutu["resim"] = resimler(m)
+                kutu["mac"] = m
+                import takipci  # takipçi de bu modülü kullanır
+                takipci.yaz(f"yükleme ekranı bilgisi {time.monotonic() - bas:.0f}. saniyede hazır")
+            return
+        time.sleep(3)
 
 
 class Pencere:
     def __init__(self):
-        import tkinter as tk
-        ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
-        self.kok = k = tk.Tk()
-        k.withdraw()
-        k.overrideredirect(True)
-        k.attributes("-topmost", True, "-alpha", .86)
-        k.configure(bg=ZEMIN)
-        ic = tk.Frame(k, bg=ZEMIN, padx=12, pady=7)
-        ic.pack()
-        self.ust = tk.Label(ic, bg=ZEMIN, fg=YAZI, font=("Bahnschrift SemiBold Condensed", 14), anchor="w")
-        self.alt = tk.Label(ic, bg=ZEMIN, fg=SOLUK, font=("Segoe UI", 10), anchor="w")
-        self.alt.pack(fill="x", side="bottom")
-        k.update_idletasks()
-        # Tıklama ve klavye oyunda kalır: katmanlı, geçirgen, odak almayan, görev çubuğunda görünmeyen pencere
-        u, no = ctypes.windll.user32, int(k.wm_frame(), 16)
-        u.SetWindowLongW(wintypes.HWND(no), -20, u.GetWindowLongW(wintypes.HWND(no), -20) | 0x80000 | 0x20 | 0x8000000 | 0x80)
+        katman.hazirla()
+        self.yukleme, self.serit = katman.Katman(.95), katman.Katman(.86)
+        self.cizili = {}  # pencere -> üstünde çizili olan; değişmedikçe yeniden çizilmez
+
+    def _bas(self, pencere, icerik, ciz):
+        if self.cizili.get(pencere) != icerik or not pencere.acik:
+            t, x, y = ciz()
+            pencere.ciz(t, x, y)
+            t.sil()
+            self.cizili[pencere] = icerik
 
     def goster(self, yer, ust, alt):
-        self.ust.config(text=ust or "")
-        self.ust.pack(fill="x", side="top") if ust else self.ust.pack_forget()
-        self.alt.config(text=alt)
-        self.kok.geometry(f"+{yer[0] + 12}+{yer[1] + 12}")
-        self.kok.deiconify()
+        o = max(.8, yer[3] / 1080)
 
-    def gizle(self):
-        self.kok.withdraw()
+        def ciz():
+            olcu = katman.Tuval(1, 1, ZEMIN)
+            en = max(olcu.olc(ust or "", YAZITIPI, 19 * o)[0], olcu.olc(alt, "Segoe UI", 13 * o)[0])
+            olcu.sil()
+            t = katman.Tuval(round(en + 26 * o), round((62 if ust else 34) * o), ZEMIN)
+            if ust:
+                t.yazi(12 * o, 20 * o, ust, YAZITIPI, 19 * o, YAZI)
+            t.yazi(12 * o, t.h - 18 * o, alt, "Segoe UI", 13 * o, SOLUK)
+            return t, yer[0] + 12, yer[1] + 12
+        self._bas(self.serit, (yer, ust, alt), ciz)
+
+    def yukleme_goster(self, yer, kutu):
+        """İki takım yan yana, oyunun ortasında; oyunun boyuna göre ölçeklenir"""
+        x, y, en, boy = yer
+
+        def ciz():
+            o = min(boy / 1080, en / (2 * EN + 40))
+            A, B = takimlar(kutu["mac"])
+            t = katman.Tuval(round(2 * EN * o), round((BASLIK + SATIR * max(len(A), len(B)) + 8) * o), ZEMIN)
+            for sutun, (ad, L) in enumerate((("Senin takımın", A), ("Rakip", B))):
+                self._takim(t, sutun * EN, ad, L, o, kutu)
+            return t, x + (en - t.w) // 2, y + (boy - t.h) // 2
+        self._bas(self.yukleme, yer, ciz)
+
+    def _takim(self, t, sol, ad, L, o, kutu):
+        yama, png = kutu["resim"]
+
+        def yaz(x, y, metin, boy, renk=YAZI, baslik=False, en=4000):
+            return t.yazi((sol + x) * o, y * o, metin, YAZITIPI if baslik else "Segoe UI", max(9, boy * o), renk, en * o) / o - sol
+
+        def ciz(x, y, yol, boy):
+            if yol in png:
+                t.resim((sol + x) * o, y * o, png[yol], boy * o)
+        yaz(14, BASLIK / 2 + 1, ad, 22, baslik=True)
+        for i, k in enumerate(L):
+            y = BASLIK + SATIR * i + SATIR / 2
+            t.dolgu((sol + 14) * o, (y - SATIR / 2) * o, (EN - 28) * o, max(1, o), "#3a3934")
+            if k["ben"]:
+                t.dolgu(sol * o, (y - SATIR / 2) * o, 5 * o, SATIR * o, VURGU)
+            (sampiyon, rol), kim, lig, oran, ustalik, puan = kisi_metni(k, kutu["mac"]["kuyruk"])
+            ciz(14, y, f"{yama}/img/champion/{k['anahtar']}.png", 48)
+            yaz(yaz(74, y - 11, sampiyon, 21, baslik=True) + 8, y - 10, rol, 13, SOLUK)
+            yaz(74, y + 12, kim, 13, SOLUK, en=196)
+            yaz(278, y - 11, lig, 15)
+            yaz(278, y + 12, oran, 13, SOLUK)
+            yaz(436, y - 11, ustalik, 15)
+            yaz(436, y + 12, puan, 13, SOLUK)
+            for j, b in enumerate(k["buyu"][:2]):
+                ciz(530, y - 12 + 24 * j, f"{yama}/img/spell/{b[1]}.png", 21)
+            if k["run"]:
+                ciz(556, y, f"img/{k['run'][0][1]}", 32)
 
 
 def calistir():
@@ -135,25 +252,32 @@ def calistir():
     try:
         kilit.bind(("127.0.0.1", KILIT_PORT))
     except OSError:
-        return  # şerit zaten açık
+        return  # zaten açık
     if not acik() or tam_ekran():
         return
-    son, pencere, hazir, hiz, veri, okuma = time.monotonic(), None, None, CsHizi(), None, 0
+    son, pencere, hazir, hiz, veri, okuma, kutu = time.monotonic(), Pencere(), None, CsHizi(), None, 0, {}
+    threading.Thread(target=yukleme_oku, args=(kutu,), daemon=True).start()
     while time.monotonic() - son < 300 if hazir is None else time.monotonic() - son < 30:  # yükleme ekranı uzun sürebilir; maç bitince kapanır
         if time.monotonic() - okuma >= 2:
             okuma, veri = time.monotonic(), oku()
-        p = benim(veri) if veri and veri["gameData"].get("mapNumber") == 11 and veri["activePlayer"].get("riotId") else None
+        basladi = bool(veri) and veri["gameData"].get("gameTime", 0) >= 1
+        p = benim(veri) if basladi and veri["gameData"].get("mapNumber") == 11 and veri["activePlayer"].get("riotId") else None
         if veri:
             son = time.monotonic()
+        kutu["bitti"] = kutu.get("bitti") or basladi
         if p and hazir is None:
-            hazir, pencere = hazirlik(lolkoc.yukle(100), p["position"]), Pencere()
-        if pencere:
-            yer = oyun_yeri() if p else None
-            if yer:
-                pencere.goster(yer, *satirlar(p, veri["gameData"]["gameTime"], hazir, hiz))
-            else:
-                pencere.gizle()
-            pencere.kok.update()
+            pencere.yukleme.gizle()
+            hazir = hazirlik(lolkoc.yukle(100), p["position"])
+        yer = oyun_yeri()
+        if yer and p:
+            pencere.goster(yer, *satirlar(p, veri["gameData"]["gameTime"], hazir, hiz))
+        else:
+            pencere.serit.gizle()
+        if yer and kutu.get("mac") and not kutu["bitti"]:
+            pencere.yukleme_goster(yer, kutu)
+        else:
+            pencere.yukleme.gizle()
+        katman.mesajlar()
         time.sleep(.5)
 
 

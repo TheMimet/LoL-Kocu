@@ -1,6 +1,6 @@
 """Arka plan takipçisi: LoL istemcisi açılınca LoL Koçu'nu, maç başlayınca (açıksa) oyun içi şeridi açar, maç bitince yeni maçları indirir.
 
-Yalnızca çalışan programların adına bakar; istemciye ve oyuna bağlanmaz.
+Çalışan programların adına bakar; istemciye yalnızca maç bitince, hangi hesabın açık olduğunu sormak için bağlanır.
 """
 import ctypes
 import socket
@@ -11,6 +11,7 @@ from ctypes import wintypes
 from datetime import datetime
 
 import guncelleme
+import istemci
 import lolkoc
 import serit
 import uygulama
@@ -113,6 +114,7 @@ def calistir():
                     ac("serit.py")
                     yaz("maç başladı, " + ("oyun Tam Ekran'da olduğu için şerit açılmadı" if serit.tam_ekran() else "şerit açıldı"))
                 elif i == "indir":
+                    istemci.hesap_esle()  # maç hangi hesapla oynandıysa onunki indirilir
                     yeni = lolkoc.api_topla(10)
                     yaz(f"maç sonrası: {yeni} yeni maç")
                     if yeni:

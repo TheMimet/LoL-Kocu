@@ -179,6 +179,10 @@ def ders(r, gecmis=(), isim=str, esya=None, anlar=()):
     if uzak:
         isler.append((900 * len(uzak), f"{len(uzak)} hedefte takımının yanında değildin", "; ".join(f"{a['zaman']}: {a['kanit'][0][0].lower() + a['kanit'][0][1:]}" for a in uzak) + ".",
                       "Hedef çıkmadan bir dakika önce dalganı itip o tarafa yürümeye başla."))
+    bosa = [a for a in anlar if a["baslik"] == "Kazandığınız dövüş boşa gitti"]
+    if bosa:
+        isler.append((600 * len(bosa), f"Kazandığınız {len(bosa)} dövüş hedefe dönmedi" if len(bosa) > 1 else "Kazandığınız bir dövüş hedefe dönmedi", "; ".join(f"{a['zaman']}: {a['kanit'][0][0].lower() + a['kanit'][0][1:]}" for a in bosa) + ".",
+                      bosa[0]["oneri"]))
     if rakip and rakip["gorus"] >= 15 and ben["gorus"] < .6 * rakip["gorus"]:
         isler.append((350, f"Görüş puanın {ben['gorus']}, {rad} {rakip['gorus']}", f"{ben['kontrol']} kontrol totemi aldın, o {rakip['kontrol']} aldı.", "Üsse her dönüşünde bir kontrol totemi al ve sıradaki hedefin yanına koy."))
 

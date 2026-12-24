@@ -217,6 +217,21 @@ def yaz(ad, veri):
     gecici.replace(KOK / ad)
 
 
+def hesaplar():
+    """Programı kullanan kişinin bütün hesapları, şu an seçili olan önce"""
+    a = ayarlar()
+    return list({k.lower(): k for k in [a["RIOT_ID"], *filter(None, a.get("HESAPLAR", "").split("|"))]}.values())
+
+
+def hesap_yaz(kimlik, benim):
+    """Bu bilgisayarda açılan hesap aynı kişininse seçilir; değilse bir daha sorulmaz."""
+    k, degil = kimlik.lower(), [x for x in ayarlar().get("HESAP_DEGIL", "").split("|") if x and x.lower() != kimlik.lower()]
+    if benim:
+        ayar_yaz(HESAPLAR="|".join([kimlik, *(x for x in hesaplar() if x.lower() != k)]), RIOT_ID=kimlik, HESAP_DEGIL="|".join(degil))
+    else:
+        ayar_yaz(HESAP_DEGIL="|".join([*degil, kimlik]))
+
+
 def lig_gecmisi(kimlik=None):
     """{sıra: [[zaman, küme, bölüm, LP, galibiyet, mağlubiyet], ...]} eskiden yeniye"""
     dosya = KOK / "lig.json"
@@ -337,6 +352,9 @@ def bolge(x, y):
 
 uzaklik = lambda a, b: ((a["x"] - b["x"]) ** 2 + (a["y"] - b["y"]) ** 2) ** .5
 CANAVAR = {"DRAGON": "ejder", "BARON_NASHOR": "Baron", "RIFTHERALD": "Alamet", "HORDE": "larva", "ATAKHAN": "Atakhan"}
+
+
+DOVUS_SURE = 90  # kazanılan dövüşten sonra hedefe dönmek için bakılan süre, saniye
 
 
 def olumler(mac, ben):
@@ -466,6 +484,15 @@ def inceleme(mac, ben, olum, adet=6, isim=str):
             sonuc.append({"ms": t, "tur": "makro", "baslik": f"Takımın {ad} için oradayken sen uzaktaydın", "onem": 3 if ad == "Baron" else 2, "olum": False,
                           "kanit": [f"{yakin} takım arkadaşın hedefin yakınındaydı, senin konumun: {bolge(*cevir(*yerler[kare][str(pid)][:2], ben['takim']))}", f"Rakip {ad} aldı"],
                           "oneri": "Hedef çıkmadan bir dakika önce dalganı itip o tarafa yürümeye başla."})
+    for d in dovusler(mac, ben["takim"]):
+        if d["biz"] or pid in d["olen"]:
+            continue
+        kare = int(d["ms"] // 60000) + 1
+        evde = sum(bolge(*cevir(*yerler[kare][str(i)][:2], ben["takim"])) == "kendi üssün" for i, x in takim.items() if x == ben["takim"] and i not in d["olen"] and str(i) in yerler[kare]) if kare < len(yerler) else 0
+        sonuc.append({"ms": d["ms"], "tur": "makro", "baslik": "Kazandığınız dövüş boşa gitti", "onem": 1.5, "olum": False,
+                      "kanit": [f"Rakipten {d['alinan']} kişi öldü, takımından {len(d['olen']) or 'kimse'} {'öldü' if d['olen'] else 'ölmedi'} ({d['bolge']})", f"Sonraki {DOVUS_SURE} saniyede kule, ejder ya da Baron alamadınız",
+                                *([f"Bir sonraki dakika başında hayatta kalanların {evde} tanesi üsteydi"] if evde >= 2 else []), *([f"Bu sırada rakip {', '.join(dict.fromkeys(d['rakip']))} aldı"] if d["rakip"] else [])],
+                      "oneri": "Dövüş biter bitmez en yakın kuleyi, ejderi ya da Baron'u işaretle; üsse hedeften sonra dön."})
     if ben["rol"] != "UTILITY":  # koridor evresinden sonra ne CS ne dövüş ne hedef
         var = {int(e["timestamp"] // 60000) for e in mac["olaylar"] if pid in (e.get("killerId"), e.get("victimId"), *e.get("assistingParticipantIds", []))}
         olu = var | {x + 1 for x in (int(e["timestamp"] // 60000) for e in benim)}
@@ -516,6 +543,26 @@ def pencere(mac, takim, bas, son):
         elif o["type"] == "BUILDING_KILL":  # teamId: yapıyı kaybeden takım
             olan["rakip" if o["teamId"] == takim else "biz"].append("kule" if o["buildingType"] == "TOWER_BUILDING" else "inhibitör")
     return olan
+
+
+def dovusler(mac, takim):
+    """Koridor evresinden sonra en az iki kişi farkla kazanılan dövüşler ve hemen ardından iki tarafın aldıkları.
+    Aralarında 15 saniyeden az olan ölümler aynı dövüş sayılır; maçın bitişine denk gelenler girmez."""
+    taraf, grup, sonuc = {p["pid"]: p["takim"] for p in mac["oyuncular"]}, [], []
+    for e in mac["olaylar"]:
+        if e["type"] == "CHAMPION_KILL" and e["victimId"] in taraf:
+            if grup and e["timestamp"] - grup[-1][-1]["timestamp"] <= 15000:
+                grup[-1].append(e)
+            else:
+                grup.append([e])
+    for g in grup:
+        t, olen = g[-1]["timestamp"], [e["victimId"] for e in g if taraf[e["victimId"]] == takim]
+        if len(g) - 2 * len(olen) < 2 or t < 14 * 60000 or mac["dk"] * 60000 - t < (DOVUS_SURE + 30) * 1000:
+            continue
+        olan = pencere(mac, takim, t / 60000 - 1 / 12, t / 60000 + DOVUS_SURE / 60)
+        yer = g[-1]["position"]
+        sonuc.append({"ms": t, "alinan": len(g) - len(olen), "olen": olen, "biz": olan["biz"], "rakip": olan["rakip"], "bolge": bolge(*cevir(yer["x"], yer["y"], takim))})
+    return sonuc
 
 
 def donum(mac, takim, adet=3, sure=3, esik=1500):
@@ -710,18 +757,18 @@ def gelisim(r, kod, son=10):
 
 
 def yukle(adet, kimlik=None):
-    """Oyuncunun (verilmezse program sahibinin) kayıtlı maçlarının incelemeleri, yeniden eskiye."""
-    kimlik = (kimlik or ayarlar()["RIOT_ID"]).lower()
-    ad, etiket = kimlik.split("#")
-    puuid = bilinenler().get(kimlik, {}).get("puuid")  # adını değiştirenlerin eski maçları için
+    """Oyuncunun (verilmezse program sahibinin bütün hesaplarının) kayıtlı maçlarının incelemeleri, yeniden eskiye."""
+    aranan = {tuple(k.lower().split("#")) for k in ([kimlik] if kimlik else hesaplar())}
+    puuidler = {v["puuid"] for k, v in bilinenler().items() if tuple(k.split("#")) in aranan}  # adını değiştirenlerin eski maçları için
     sonuc = []
     for yol in VERI.glob("*.json"):
         metin = yol.read_text(encoding="utf-8")
-        if ad not in metin.lower() and not (puuid and puuid in metin):  # başka oyuncuların maçlarını çözmeden geç
+        kucuk = metin.lower()
+        if not any(ad in kucuk for ad, _ in aranan) and not any(p in metin for p in puuidler):  # başka oyuncuların maçlarını çözmeden geç
             continue
         mac = json.loads(metin)
-        ben = next((p for p in mac["oyuncular"] if (p["ad"].lower(), p["etiket"].lower()) == (ad, etiket)
-                    or puuid and p.get("puuid") == puuid), None)
+        ben = next((p for p in mac["oyuncular"] if (p["ad"].lower(), p["etiket"].lower()) in aranan
+                    or p.get("puuid") in puuidler), None)
         if ben and ben["rol"] in HEDEF and mac["dk"] >= 10:  # remake ve özel modlar hariç
             sonuc.append(incele(mac, ben))
     return sorted(sonuc, key=lambda r: -r["tarih"])[:adet]

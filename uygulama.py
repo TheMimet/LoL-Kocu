@@ -70,7 +70,7 @@ def durum(rol="", kimlik=""):
     run = {n: [veri["run"][k]["ad"] if k in veri["run"] else next(s[k] for a in veri["run"].values() for s in a["sira"] if k in s),
                veri["ikon"][k]] for k, n in veri.get("id", {}).items() if k in veri["ikon"]}
     bul = lambda p: sampiyon.get(p["sampiyon"].lower(), (p["sampiyon"],) * 2) if p else (None, None)
-    tum = lolkoc.yukle(100, kimlik)
+    tum = lolkoc.yukle(100, kimlik or lolkoc.ayarlar()["RIOT_ID"])  # lig ve maç listesi hesaba özgü
     sahip, bilinen = lolkoc.ayarlar()["RIOT_ID"], lolkoc.bilinenler()
     sonuc = [r for r in tum if not rol or r["ben"]["rol"] == rol]
     cift = lolkoc.ciftler(sonuc)
@@ -119,7 +119,7 @@ def durum(rol="", kimlik=""):
            for sira, ad in (("RANKED_SOLO_5x5", "Tek/Çift"), ("RANKED_FLEX_SR", "Esnek"))
            if (g := lolkoc.lig_gecmisi(kimlik or sahip).get(sira))]
     return {"eski": kod_ani() != SURUM, "davetli": not lolkoc.ayarlar().get("RIOT_API_KEY"), "bolgeler": lolkoc.BOLGE_COZUM, "profil": lolkoc.lig_gecmisi(kimlik or sahip).get("profil"),
-            "yama": yama, "lig": lig, "oyuncu": bilinen.get(kimlik.lower(), {}).get("kimlik", kimlik) or sahip, "sahip": sahip,
+            "yama": yama, "lig": lig, "oyuncu": bilinen.get(kimlik.lower(), {}).get("kimlik", kimlik) or sahip, "sahip": sahip, "hesaplar": lolkoc.hesaplar(),
             "aranan": [v["kimlik"] for v in bilinen.values()][:20], "kiyasMac": len(cift), "olcumler": olcumler, "roller": roller,
             "oncelikler": [[*lolkoc.COZUM[k], a, b, lolkoc.gelisim(cift, k), var, yok] for k, a, b, var, yok in lolkoc.oncelikler(cift)],
             "rolSecenek": [[k, v] for k, v in lolkoc.ROL.items() if any(r["ben"]["rol"] == k for r in tum)],
@@ -218,7 +218,18 @@ def kurulum(kimlik, davet):
     davet = davet or lolkoc.ayarlar().get("DAVET", "")
     if not re.fullmatch(r"[A-Za-z0-9-]{8,64}", davet):
         raise lolkoc.Hata("Davet kodunu eksiksiz yaz.")
-    lolkoc.ayar_yaz(RIOT_ID=lolkoc.oyuncu_bul(kimlik, davet)[0], DAVET=davet)
+    tam = lolkoc.oyuncu_bul(kimlik, davet)[0]
+    a = lolkoc.ayarlar()
+    baska = a.get("RIOT_ID") and tam.lower() not in [k.lower() for k in lolkoc.hesaplar()]  # başka kişi: eski hesaplar bırakılır
+    lolkoc.ayar_yaz(RIOT_ID=tam, DAVET=davet, **{k: "" for k in ("HESAPLAR", "HESAP_DEGIL") if baska and k in a})
+
+
+def hesap_durumu():
+    """İstemcide açık olan hesap ve onunla ne yapılacağı: "benim", "sor" ya da "yok" """
+    k, a = istemci.hesap(), lolkoc.ayarlar()
+    if not k or not a.get("RIOT_ID") or k.lower() in a.get("HESAP_DEGIL", "").lower().split("|"):
+        return {"acik": k, "durum": "yok"}
+    return {"acik": k, "durum": "benim" if k.lower() in [x.lower() for x in lolkoc.hesaplar()] else "sor"}
 
 
 def mesgul():
@@ -291,6 +302,8 @@ class Istek(BaseHTTPRequestHandler):
             self.yanit(200, {**i, "bekle": max(0, round(i["bekle"] - time.time()))})
         elif u.path == "/api/guncelleme":
             self.yanit(200, {"surum": guncelleme.SURUM, "yeni": guncelleme.HAZIR.get("surum")})
+        elif u.path == "/api/hesap":
+            self.yanit(200, hesap_durumu())
         elif u.path == "/api/secim":
             s, no = istemci.secim(), oyun_verisi()["no"]
             ad = lambda n: no.get(str(n), "")
@@ -378,6 +391,13 @@ class Istek(BaseHTTPRequestHandler):
                 if not guncelleme.HAZIR:
                     raise lolkoc.Hata("Güncelleme henüz hazır değil.")
                 self.yanit(200, {"kuruluyor": guncelle_ve_ac(self.govde().get("oto", False)) is not False})
+            elif self.path == "/api/hesap":
+                g = self.govde()
+                # yalnız bilinen hesap ya da şu an istemcide açık olan
+                if g["kimlik"].lower() not in [k.lower() for k in [*lolkoc.hesaplar(), istemci.hesap()] if k]:
+                    raise lolkoc.Hata("Bu hesap istemcide açık değil.")
+                lolkoc.hesap_yaz(g["kimlik"], g["benim"] is True)
+                self.yanit(200, {})
             elif self.path == "/api/serit":
                 lolkoc.ayar_yaz(SERIT="1" if self.govde()["acik"] is True else "0")
                 self.yanit(200, serit_durumu())

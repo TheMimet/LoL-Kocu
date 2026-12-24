@@ -79,6 +79,12 @@ def baronlar(L):
     return sonuc
 
 
+def dovusler(L):
+    """Takımın kazandığı dövüşler ve ardından hedef alınıp alınmadığı, yeniden eskiye"""
+    return [{"id": r["id"], "zaman": lolkoc.saat(d["ms"]), "alinan": d["alinan"], "olen": len(d["olen"]), "bolge": d["bolge"], "hedef": bool(d["biz"]),
+             "rakip": list(dict.fromkeys(d["rakip"])), "kazandi": r["ben"]["kazandi"]} for r in L for d in lolkoc.dovusler(r["mac"], r["ben"]["takim"])]
+
+
 def seri(var):
     """var: yeniden eskiye, hata o maçta var mı. (şu anki hatasız seri, en uzun hatasız seri)"""
     simdi = next((i for i, v in enumerate(var) if v), len(var))
@@ -163,6 +169,6 @@ def analiz(maclar, katsayi):
     ort = lambda D, f: sum(map(f, D)) / len(D)
     return {"mac": len(L), "kayip": kayip, "turler": [[*TUR[k], ids] for k, ids in sorted(turler.items(), key=lambda x: -len(x[1])) if ids],
             "kirilmada": {"n": len(icinde), "beklenen": sum(k["beklenen"] for k in kayip), "turler": Counter(o["tur"] for o in olum).most_common(), "bolgeler": Counter(o["bolge"] for o in olum).most_common(3)},
-            "baron": baronlar(L), "asama": [[ad, bas, son, asama[ad]] for ad, bas, son in ASAMA], "sayac": sayac, "temiz": sorted([x, *v] for x, v in temiz.items()),
+            "baron": baronlar(L), "dovus": dovusler(L), "asama": [[ad, bas, son, asama[ad]] for ad, bas, son in ASAMA], "sayac": sayac, "temiz": sorted([x, *v] for x, v in temiz.items()),
             "dilim": [{"tarih": [D[-1]["tarih"], D[0]["tarih"]], "g": sum(r["ben"]["kazandi"] for r in D), "bedel": ort(D, lambda r: olum_bedeli(r, katsayi)), "olum": ort(D, lambda r: r["ben"]["d"]),
                        "hata": ort(D, lambda r: sum(k in r["hata"] for k in kodlar))} for D in dilim]}

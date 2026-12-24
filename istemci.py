@@ -12,6 +12,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import lolkoc
 from lolkoc import Hata
 
 KAYIT = Path("C:/ProgramData/Riot Games/Metadata/league_of_legends.live/league_of_legends.live.product_settings.yaml")
@@ -53,6 +54,22 @@ def evre():
         return _istek("GET", "/lol-gameflow/v1/gameflow-phase")
     except Hata:
         return ""
+
+
+def hesap():
+    """İstemcide açık olan hesap, Ad#Etiket; istemci kapalıysa ya da giriş yapılmadıysa boş."""
+    try:
+        h = _istek("GET", "/lol-summoner/v1/current-summoner")
+    except Hata:
+        return ""
+    return f"{h['gameName']}#{h['tagLine']}" if h.get("gameName") and h.get("tagLine") else ""
+
+
+def hesap_esle():
+    """İstemcide kişinin öbür hesabı açıksa programı ona geçirir. Tanımadığı hesaba dokunmaz, onu sayfa sorar."""
+    k = hesap()
+    if k.lower() in [x.lower() for x in lolkoc.hesaplar()[1:]]:
+        lolkoc.hesap_yaz(k, True)
 
 
 def _sira(s):

@@ -49,6 +49,16 @@ class Kayip(unittest.TestCase):
         kisa = inceleme([0] * 31)
         self.assertEqual(len(kayip.asamalar(kisa, [.5] * 14)), 1)  # 12 dakikalık maçta yalnız koridor
 
+    def test_dovusler(self):
+        ucer = lambda sn: [kesim(sn, 6, 1), kesim(sn + 5, 7, 1), kesim(sn + 19, 8, 1)]
+        kule = lambda sn, takim: {"type": "BUILDING_KILL", "buildingType": "TOWER_BUILDING", "teamId": takim, "timestamp": sn * 1000, "position": {"x": 0, "y": 0}}
+        olay = [*ucer(600), *ucer(900), kule(980, 200), *ucer(1200), kesim(1210, 2, 6), kule(1230, 100), *ucer(1720)]
+        r = inceleme([0] * 31, sorted(olay, key=lambda e: e["timestamp"]))
+        L = kayip.dovusler([r])  # 600: koridor evresi, 1720: maçın bitişine denk
+        self.assertEqual([(x["zaman"], x["alinan"], x["olen"], x["hedef"], x["rakip"]) for x in L], [("15:19", 3, 0, True, []), ("20:19", 3, 1, False, ["kule"])])
+        an = [a for a in lolkoc.inceleme(r["mac"], r["ben"], r["olumler"]) if a["baslik"] == "Kazandığınız dövüş boşa gitti"]
+        self.assertEqual([a["zaman"] for a in an], ["20:19"])
+
     def test_baronlar(self):
         baron = lambda sn, takim: {"type": "ELITE_MONSTER_KILL", "monsterType": "BARON_NASHOR", "killerTeamId": takim, "timestamp": sn * 1000}
         kule = lambda sn, takim: {"type": "BUILDING_KILL", "buildingType": "TOWER_BUILDING", "teamId": takim, "timestamp": sn * 1000, "position": {"x": 1, "y": 1}}

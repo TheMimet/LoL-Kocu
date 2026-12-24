@@ -56,6 +56,13 @@ class Aktarma(unittest.TestCase):
             with mock.patch.object(istemci, "KAYIT", istemci.Path(k) / "yok"):
                 self.assertEqual(istemci.kilit_dosyasi(), istemci.Path("C:/Riot Games/League of Legends/lockfile"))
 
+    def test_acik_hesap(self):
+        for yanit, beklenen in (({"gameName": "Ad", "tagLine": "TR1"}, "Ad#TR1"), ({"gameName": "", "tagLine": ""}, "")):
+            with mock.patch.object(istemci, "_istek", return_value=yanit):
+                self.assertEqual(istemci.hesap(), beklenen)
+        with mock.patch.object(istemci, "_istek", side_effect=Hata("kapalı")):
+            self.assertEqual(istemci.hesap(), "")
+
     def test_istemci_kapaliyken(self):
         with mock.patch.object(istemci, "kilit_dosyasi", lambda: istemci.Path("yok")), self.assertRaisesRegex(Hata, "açık değil"):
             istemci.aktar(8000, 8400, RUN)

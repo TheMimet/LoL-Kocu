@@ -75,6 +75,28 @@ class SunucuTesti(unittest.TestCase):
                 self.assertEqual(self.iste("POST", "/api/sec", json.dumps({"sampiyon": ad}), **{"X-Lolkoc": "1"}), (200, {}))
                 g.assert_called_once_with(no)
 
+    def test_iki_hesap(self):
+        post = lambda k, benim: self.iste("POST", "/api/hesap", json.dumps({"kimlik": k, "benim": benim}), **{"X-Lolkoc": "1"})[0]
+        durum = lambda: self.iste("GET", "/api/hesap")[1]["durum"]
+        for acik, beklenen in (("", "yok"), ("O0#t1", "benim"), ("İkinci#TR1", "sor")):
+            with mock.patch.object(uygulama.istemci, "hesap", return_value=acik):
+                self.assertEqual(durum(), beklenen)
+        with mock.patch.object(uygulama.istemci, "hesap", return_value="İkinci#TR1"):
+            self.assertEqual(post("Yabancı#TR1", True), 400)  # istemcide açık olmayan hesap eklenemez
+            self.assertEqual((post("İkinci#TR1", False), durum()), (200, "yok"))  # bir daha sorulmaz
+            self.assertEqual((post("İkinci#TR1", True), durum()), (200, "benim"))
+        v = self.iste("GET", "/api/durum")[1]
+        self.assertEqual((v["sahip"], v["hesaplar"]), ("İkinci#TR1", ["İkinci#TR1", "o0#T1"]))
+        with mock.patch.object(uygulama.istemci, "hesap", return_value="o0#T1"):
+            uygulama.istemci.hesap_esle()
+        self.assertEqual(lolkoc.hesaplar(), ["o0#T1", "İkinci#TR1"])
+        with mock.patch.object(uygulama.istemci, "hesap", return_value="Yeni#TR1"):
+            uygulama.istemci.hesap_esle()
+        self.assertEqual(lolkoc.ayarlar()["RIOT_ID"], "o0#T1")  # tanımadığı hesaba geçmez
+        with mock.patch.object(lolkoc, "oyuncu_bul", return_value=("Baska#TR1", "", "", "")):
+            uygulama.kurulum("Baska#TR1", "dogru-kod")
+        self.assertEqual(lolkoc.hesaplar(), ["Baska#TR1"])
+
     def test_serit_ayari(self):
         with mock.patch("serit.tam_ekran", return_value=True):
             for deger, acik in ((True, True), (False, False), ("evet", False)):
