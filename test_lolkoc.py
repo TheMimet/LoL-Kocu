@@ -108,6 +108,18 @@ class Acilis(unittest.TestCase):
         self.assertEqual(self.olc(uzakta, *(kesim(1003 + i, k, 8, xy=(9800, 4400)) for i, k in enumerate((2, 3, 4))))[0], [None])
         self.assertEqual(self.olc(uzakta, *(kesim(1003 + i, k, 8, xy=(9800, 4400)) for i, k in enumerate((2, 3, 4))), kim=1)[0], [(0, 3)])
 
+    def test_yan_yana_iki_dovus_ayrilir(self):
+        ust = [kesim(1000, 1, 6, xy=(5000, 9000)), kesim(1002, 6, 2, xy=(5000, 9000))]
+        yan = lambda katil: [kesim(1003, 3, katil, xy=(8500, 9000)), kesim(1004, 8, 4, xy=(8500, 9000))]  # 3500 birim ötede
+        self.assertEqual(self.olc(*ust, *yan(9))[0], [None])  # ortak oyuncu yok: iki ayrı ikişer ölüm
+        self.assertEqual(self.olc(*ust, *yan(6))[0], [(2, 2)])  # 6 iki yerde de var: aynı dövüş
+
+    def test_iki_grubu_baglayan_olum_birlestirir(self):
+        # İlk iki ölüm birbirinden uzak; ortadaki üçüncü ölüm ikisini aynı dövüşte birleştirir, ilk ölen 1 numaradır
+        olay = [kesim(1000, 1, 6, xy=(4000, 9000)), kesim(1001, 7, 3, xy=(8000, 9000)), kesim(1005, 2, 6, xy=(6000, 9000))]
+        self.assertEqual(self.olc(*olay)[0], [(1, 2)])
+        self.assertEqual(self.olc(*olay, kim=6)[0], [None])
+
 
 class Harita(unittest.TestCase):
     def test_bolgeler_iki_takimda_ayni(self):

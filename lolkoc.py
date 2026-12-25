@@ -388,22 +388,29 @@ def eksikler(mac, kesim, e, takim):
     return sorted(biz) if len(biz) > len(yok) - len(biz) else []
 
 
-DOVUS_UZAK = 5000  # aynı anda haritanın başka yerindeki ölüm bu dövüşten sayılmaz
+DOVUS_YAKIN, DOVUS_UZAK = 2500, 5000  # iki ölüm yakınsa aynı dövüştür; bu ikisi arasındaysa ortak oyuncu aranır, daha uzaksa değildir
+
+
+def ayni_dovus(a, b):
+    """İki ölüm aynı dövüşten mi? Arada en çok 15 saniye olmalı; biraz uzaktaki ölümlerde ikisinde de yer alan bir oyuncu aranır,
+    yoksa yan yana süren iki ayrı dövüş birleşirdi."""
+    if abs(a["timestamp"] - b["timestamp"]) > 15000:
+        return False
+    uzak = uzaklik(a["position"], b["position"])
+    kisi = lambda e: {e["victimId"], e["killerId"], *e.get("assistingParticipantIds", [])} - {0}
+    return uzak <= DOVUS_YAKIN or uzak <= DOVUS_UZAK and bool(kisi(a) & kisi(b))
 
 
 def takim_dovusleri(mac):
     """Koridor evresinden sonra en az üç kişinin öldüğü dövüşler: [dövüşteki ölüm olayları], oluş sırasıyla.
-    Arası 15 saniyeyi ve DOVUS_UZAK'ı aşmayan ölümler aynı dövüştür. İlk ölümü bir üste olanlar girmez:
+    Birbirine ayni_dovus ile bağlanan ölümler aynı dövüştür; bir ölüm iki grubu bağlıyorsa gruplar birleşir. İlk ölümü bir üste olanlar girmez:
     üssünü savunan takım zaten kaybetmektedir, orada önce ölmek yenilginin nedeni sayılamaz."""
     grup = []
     for e in mac["olaylar"]:
         if e["type"] == "CHAMPION_KILL":
-            g = next((g for g in reversed(grup) if any(e["timestamp"] - k["timestamp"] <= 15000 and uzaklik(e["position"], k["position"]) <= DOVUS_UZAK for k in g)), None)
-            if g:
-                g.append(e)
-            else:
-                grup.append([e])
-    return [g for g in grup if len(g) >= 3 and g[0]["timestamp"] >= 14 * 60000
+            bagli = [g for g in grup if any(ayni_dovus(e, k) for k in g)]
+            grup = [g for g in grup if g not in bagli] + [sorted([k for g in bagli for k in g] + [e], key=lambda k: k["timestamp"])]
+    return [g for g in sorted(grup, key=lambda g: g[0]["timestamp"]) if len(g) >= 3 and g[0]["timestamp"] >= 14 * 60000
             and bolge(g[0]["position"]["x"], g[0]["position"]["y"]) not in ("kendi üssün", "rakip üs")]
 
 
