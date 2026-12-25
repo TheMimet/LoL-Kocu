@@ -49,6 +49,14 @@ class Ders(unittest.TestCase):
         x = self.veri(m)[2]
         self.assertEqual([z for z, _ in x["tekrar"]], ["5:00", "10:00"])
 
+    def test_dovuste_ilk_olen(self):
+        def baslik(*olenler):
+            m = mac_kur([kesim(1000 + i, k, 6 if k < 6 else 1) for i, k in enumerate(olenler)])
+            return [x for x in ders.ders(lolkoc.incele(m, m["oyuncular"][0]))["isler"] if "herkesten önce" in x["baslik"]]
+        self.assertEqual(baslik(1, 2, 3)[0]["kanit"], "16:40: takımından 3 kişi öldü, rakipten kimse ölmedi.")
+        self.assertEqual(baslik(1, 2, 7)[0]["kanit"], "16:40: takımından 2, rakipten 1 kişi öldü.")
+        self.assertEqual(baslik(1, 6, 7), [])  # takım dövüşü kazandı
+
     def test_takim_eksikken(self):
         m = self.mac(kesim(1190, 3, 7), kesim(1200, 2, 6), kesim(1220, 1, 6))
         for kare in m["kareler"]:

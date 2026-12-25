@@ -388,11 +388,37 @@ def eksikler(mac, kesim, e, takim):
     return sorted(biz) if len(biz) > len(yok) - len(biz) else []
 
 
+DOVUS_UZAK = 5000  # aynı anda haritanın başka yerindeki ölüm bu dövüşten sayılmaz
+
+
+def takim_dovusleri(mac):
+    """Koridor evresinden sonra en az üç kişinin öldüğü dövüşler: [dövüşteki ölüm olayları], oluş sırasıyla.
+    Arası 15 saniyeyi ve DOVUS_UZAK'ı aşmayan ölümler aynı dövüştür. İlk ölümü bir üste olanlar girmez:
+    üssünü savunan takım zaten kaybetmektedir, orada önce ölmek yenilginin nedeni sayılamaz."""
+    grup = []
+    for e in mac["olaylar"]:
+        if e["type"] == "CHAMPION_KILL":
+            g = next((g for g in reversed(grup) if any(e["timestamp"] - k["timestamp"] <= 15000 and uzaklik(e["position"], k["position"]) <= DOVUS_UZAK for k in g)), None)
+            if g:
+                g.append(e)
+            else:
+                grup.append([e])
+    return [g for g in grup if len(g) >= 3 and g[0]["timestamp"] >= 14 * 60000
+            and bolge(g[0]["position"]["x"], g[0]["position"]["y"]) not in ("kendi üssün", "rakip üs")]
+
+
+def skor(dovus, takim):
+    """Dövüşte (rakipten ölen, takımdan ölen). takim: takımın oyuncu numaraları"""
+    olen = sum(e["victimId"] in takim for e in dovus)
+    return len(dovus) - olen, olen
+
+
 def olumler(mac, ben):
     """Her ölümü bağlamıyla sınıflandırır (yalnızca API kaydında)."""
     takim = {p["pid"]: p["takim"] for p in mac["oyuncular"]}
     rol = {p["pid"]: p["rol"] for p in mac["oyuncular"]}
     kesim = [e for e in mac["olaylar"] if e["type"] == "CHAMPION_KILL"]
+    acilis = {g[0]["timestamp"]: skor(g, {i for i, t in takim.items() if t == ben["takim"]}) for g in takim_dovusleri(mac) if g[0]["victimId"] == ben["pid"]}
     sonuc = []
     for e in (e for e in kesim if e["victimId"] == ben["pid"]):
         t = e["timestamp"]
@@ -426,7 +452,7 @@ def olumler(mac, ben):
                 continue
             giden.append((ad, round((o["timestamp"] - t) / 1000)))
         sonuc.append({"zaman": saat(t), "tur": tur, "dusman": len(dusman), "derin": derin, "bedel": [ad for ad, _ in giden], "giden": giden,
-                      "dk": t / 60000, "yer": yer, "bolge": bolge(*yer), "eksik": [] if bolge(*yer) == "kendi üssün" else eksikler(mac, kesim, e, takim)})
+                      "dk": t / 60000, "yer": yer, "bolge": bolge(*yer), "acilis": acilis.get(t), "eksik": [] if bolge(*yer) == "kendi üssün" else eksikler(mac, kesim, e, takim)})
     return sonuc
 
 
@@ -645,6 +671,7 @@ def incele(mac, ben):
                          ("yakalanma", [x for x in o if x["tur"] == "yalnız yakalanma"]),
                          ("gank", [x for x in o if x["tur"] == "gank"]),
                          ("bedel", [x for x in o if x["bedel"]]),
+                         ("acilis", [x for x in o if x["acilis"]]),
                          ("eksik", [x for x in o if x["eksik"]])):
             if len(sec) >= (1 if kod == "eksik" else 2):
                 hata[kod] = f"{len(sec)} kez ({', '.join(x['zaman'] for x in sec)})"
@@ -708,6 +735,7 @@ COZUM = {
     "gank": ("Gank'lere düşüyorsun", "2:45-3:30 arası ilk gank penceresi: koridoru ittiysen önce nehre totem koy, rakip ormancı görünmüyorsa geri çekil."),
     "bedel": ("Ölümlerin hedef kaybettiriyor", "Ejder/Baron çıkmadan 60 sn önce riskli dövüşü bırak, üsse dönüp totemle hedefe erken git."),
     "eksik": ("Takımın eksikken dövüşüyorsun", "Arkadaşın ölünce önce geri çekil: o dönene kadar yalnız kendi tarafındaki dalgayı al, hedefi ya da dövüşü bekletebiliyorsan beklet."),
+    "acilis": ("Dövüşte herkesten önce ölüyorsun", "Dövüşe ilk giren sen olma: rakibin ana yetenekleri harcanana kadar menzilin dışında bekle. Dövüşü başlatmak senin işinse, girmeden önce takımının hemen arkanda olduğuna bak."),
     "erken": ("Erken oyunda geri düşüyorsun", "Kötü eşleşmede takas değil CS ve deneyim öncelikli; dalgayı kulene yakın dondur, dönüşü dalga rakip kuleye çarpınca yap."),
     "cs": ("CS'in düşük", "Her gün 10 dk alıştırma aracında son vuruş; maçta dövüş sonrası ilk iş en yakın dalga ya da kamp."),
     "gorus": ("Görüş katkın düşük", "Totem hakkın dolu beklemesin; her üs dönüşünde bir totem, 9. seviyeden sonra uygunsa uzak görüş/süpürücü."),
@@ -718,7 +746,7 @@ COZUM = {
 }
 
 
-CIZELGE = {"1v1", "yakalanma", "gank", "bedel", "eksik", "erken"}  # yalnızca API kaydında ölçülebilen hatalar
+CIZELGE = {"1v1", "yakalanma", "gank", "bedel", "acilis", "eksik", "erken"}  # yalnızca API kaydında ölçülebilen hatalar
 
 
 def ciftler(sonuc):

@@ -85,6 +85,21 @@ def dovusler(L):
              "rakip": list(dict.fromkeys(d["rakip"])), "kazandi": r["ben"]["kazandi"]} for r in L for d in lolkoc.dovusler(r["mac"], r["ben"]["takim"])]
 
 
+def acilislar(L):
+    """Takım dövüşlerinde herkesten önce kimin öldüğü ve dövüşün sonucu, yeniden eskiye. kim: sen, arkadas ya da rakip.
+    Oyuncunun katılmadığı dövüşler de girer: yalnız can ya da asist alınanlar sayılsaydı, sağ çıkılıp kaybedilen dövüşler eksik kalırdı."""
+    sonuc = []
+    for r in L:
+        ben, biz = r["ben"], {p["pid"] for p in r["mac"]["oyuncular"] if p["takim"] == r["ben"]["takim"]}
+        for g in reversed(lolkoc.takim_dovusleri(r["mac"])):
+            ilk, yer = g[0]["victimId"], g[0]["position"]
+            alinan, olen = lolkoc.skor(g, biz)
+            sonuc.append({"id": r["id"], "zaman": lolkoc.saat(g[0]["timestamp"]), "kim": "sen" if ilk == ben["pid"] else "arkadas" if ilk in biz else "rakip",
+                          "esin": bool(r["rakip"]) and ilk == r["rakip"]["pid"], "alinan": alinan, "olen": olen,
+                          "bolge": lolkoc.bolge(*lolkoc.cevir(yer["x"], yer["y"], ben["takim"])), "kazandi": ben["kazandi"]})
+    return sonuc
+
+
 def seri(var):
     """var: yeniden eskiye, hata o maçta var mı. (şu anki hatasız seri, en uzun hatasız seri)"""
     simdi = next((i for i, v in enumerate(var) if v), len(var))
@@ -98,7 +113,7 @@ def seri(var):
 def iz(kod, L):
     """Hatanın oyuncunun kendi kayıtlarındaki izi: nerede, ne zaman, neyle birlikte. Ölçülemiyorsa genel öneri."""
     olan = [r for r in L if kod in r["hata"]]
-    secim = {"olum": lambda o: True, "bedel": lambda o: o["bedel"], "eksik": lambda o: o["eksik"], "1v1": lambda o: o["tur"] == "1v1", "gank": lambda o: o["tur"] == "gank", "yakalanma": lambda o: o["tur"] == "yalnız yakalanma"}.get(kod)
+    secim = {"olum": lambda o: True, "bedel": lambda o: o["bedel"], "eksik": lambda o: o["eksik"], "acilis": lambda o: o["acilis"], "1v1": lambda o: o["tur"] == "1v1", "gank": lambda o: o["tur"] == "gank", "yakalanma": lambda o: o["tur"] == "yalnız yakalanma"}.get(kod)
     if secim:
         O = [o for r in olan for o in r["olumler"] if secim(o)]
         en = lambda f: Counter(map(f, O)).most_common(1)[0]
@@ -106,6 +121,8 @@ def iz(kod, L):
         evre, m = en(lambda o: "ilk 14 dakikada" if o["dk"] < 14 else "14–25. dakikalarda" if o["dk"] < 25 else "25. dakikadan sonra")
         giden = Counter(x for o in O for x in o["bedel"]).most_common(3)
         t, k = en(lambda o: o["tur"])
+        if kod == "acilis":
+            return f"Bu maçlarda {len(O)} dövüşte herkesten önce öldün, {sum(o['acilis'][0] < o['acilis'][1] for o in O)} tanesini takımın kaybetti. En sık yer {yer} ({n}), en çok {evre} ({m})."
         return ((f"{len(O)} ölümünün ardından {', '.join(f'{v} {a}' for a, v in giden)} gitti." if kod == "bedel" else f"Bu maçlardaki {len(O)} ölümün {k} tanesi {t}." if kod == "olum" else f"Bu maçlarda böyle {len(O)} ölüm var.")
                 + f" En sık yer {yer} ({n}), en çok {evre} ({m}).")
     if kod in ("erken", "altin"):
@@ -169,6 +186,6 @@ def analiz(maclar, katsayi):
     ort = lambda D, f: sum(map(f, D)) / len(D)
     return {"mac": len(L), "kayip": kayip, "turler": [[*TUR[k], ids] for k, ids in sorted(turler.items(), key=lambda x: -len(x[1])) if ids],
             "kirilmada": {"n": len(icinde), "beklenen": sum(k["beklenen"] for k in kayip), "turler": Counter(o["tur"] for o in olum).most_common(), "bolgeler": Counter(o["bolge"] for o in olum).most_common(3)},
-            "baron": baronlar(L), "dovus": dovusler(L), "asama": [[ad, bas, son, asama[ad]] for ad, bas, son in ASAMA], "sayac": sayac, "temiz": sorted([x, *v] for x, v in temiz.items()),
+            "baron": baronlar(L), "dovus": dovusler(L), "acilis": acilislar(L), "asama": [[ad, bas, son, asama[ad]] for ad, bas, son in ASAMA], "sayac": sayac, "temiz": sorted([x, *v] for x, v in temiz.items()),
             "dilim": [{"tarih": [D[-1]["tarih"], D[0]["tarih"]], "g": sum(r["ben"]["kazandi"] for r in D), "bedel": ort(D, lambda r: olum_bedeli(r, katsayi)), "olum": ort(D, lambda r: r["ben"]["d"]),
                        "hata": ort(D, lambda r: sum(k in r["hata"] for k in kodlar))} for D in dilim]}

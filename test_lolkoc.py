@@ -81,6 +81,34 @@ class Eksik(unittest.TestCase):
         self.assertEqual(olen(kesim(1200, 2, 6), kesim(1220, 1, 6, xy=(1000, 1000))), ([[]], False))  # kendi üssünü savunuyor
 
 
+class Acilis(unittest.TestCase):
+    """Dövüşte herkesten önce ölmek"""
+    def olc(self, *olay, kim=0):
+        mac = mac_kur(sorted(olay, key=lambda e: e["timestamp"]))
+        r = lolkoc.incele(mac, mac["oyuncular"][kim])
+        return [o["acilis"] for o in r["olumler"]], r["hata"].get("acilis")
+
+    def test_ilk_olen_ve_skor(self):
+        dovus = lambda sn: [kesim(sn, 1, 6), kesim(sn + 10, 2, 6), kesim(sn + 20, 7, 3)]
+        self.assertEqual(self.olc(*dovus(1000)), ([(1, 2)], None))  # tek dövüş hata sayılmaz
+        self.assertEqual(self.olc(*dovus(1000), *dovus(1300)), ([(1, 2)] * 2, "2 kez (16:40, 21:40)"))
+        self.assertEqual(self.olc(*dovus(1000), *dovus(1300), kim=1), ([None] * 2, None))  # ikinci ölen
+        self.assertEqual(self.olc(kesim(1000, 6, 1), kesim(1005, 7, 1), kesim(1010, 2, 8), kim=5)[0], [(1, 2)])  # kırmızı takımdan bakınca
+
+    def test_sayilmayanlar(self):
+        self.assertEqual(self.olc(kesim(1000, 1, 6), kesim(1010, 2, 6))[0], [None])  # iki ölüm takım dövüşü değil
+        self.assertEqual(self.olc(kesim(800, 1, 6), kesim(805, 2, 6), kesim(810, 7, 3))[0], [None])  # koridor evresi
+        self.assertEqual(self.olc(kesim(1000, 7, 1), kesim(1005, 1, 6), kesim(1010, 2, 6))[0], [None])  # önce rakip öldü
+        self.assertEqual(self.olc(kesim(1000, 1, 6), kesim(1016, 2, 6), kesim(1020, 7, 3))[0], [None])  # 15 saniyeden sonra yeni dövüş
+        for us in ((1000, 1000), (14000, 14000)):
+            self.assertEqual(self.olc(*(kesim(1000 + i, k, 6, xy=us) for i, k in enumerate((1, 2, 3))))[0], [None])
+
+    def test_haritanin_baska_yeri_ayri_dovus(self):
+        uzakta = kesim(1000, 1, 6, xy=(1500, 12000))  # üstte tek başına ölüyor, dövüş altta
+        self.assertEqual(self.olc(uzakta, *(kesim(1003 + i, k, 8, xy=(9800, 4400)) for i, k in enumerate((2, 3, 4))))[0], [None])
+        self.assertEqual(self.olc(uzakta, *(kesim(1003 + i, k, 8, xy=(9800, 4400)) for i, k in enumerate((2, 3, 4))), kim=1)[0], [(0, 3)])
+
+
 class Harita(unittest.TestCase):
     def test_bolgeler_iki_takimda_ayni(self):
         for yer, ad in (((1000, 1000), "kendi üssün"), ((14000, 14000), "rakip üs"), ((1500, 9000), "üst koridor"), ((9000, 1200), "alt koridor"),

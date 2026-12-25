@@ -59,6 +59,15 @@ class Kayip(unittest.TestCase):
         an = [a for a in lolkoc.inceleme(r["mac"], r["ben"], r["olumler"]) if a["baslik"] == "Kazandığınız dövüş boşa gitti"]
         self.assertEqual([a["zaman"] for a in an], ["20:19"])
 
+    def test_acilislar(self):
+        dovus = lambda sn, *k: [kesim(sn + i, x, 6 if x < 6 else 1) for i, x in enumerate(k)]
+        r = inceleme([0] * 31, [*dovus(1000, 1, 2, 7), *dovus(1200, 2, 6, 7), *dovus(1400, 6, 7, 1)])
+        L = kayip.acilislar([r])
+        self.assertEqual([(x["zaman"], x["kim"], x["esin"], x["alinan"], x["olen"]) for x in L],
+                         [("23:20", "rakip", True, 2, 1), ("20:00", "arkadas", False, 2, 1), ("16:40", "sen", False, 1, 2)])
+        r["hata"]["acilis"] = "1 kez"
+        self.assertIn("1 dövüşte herkesten önce öldün, 1 tanesini takımın kaybetti", kayip.iz("acilis", [r]))
+
     def test_baronlar(self):
         baron = lambda sn, takim: {"type": "ELITE_MONSTER_KILL", "monsterType": "BARON_NASHOR", "killerTeamId": takim, "timestamp": sn * 1000}
         kule = lambda sn, takim: {"type": "BUILDING_KILL", "buildingType": "TOWER_BUILDING", "teamId": takim, "timestamp": sn * 1000, "position": {"x": 1, "y": 1}}

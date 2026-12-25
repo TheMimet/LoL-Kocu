@@ -26,7 +26,7 @@ def olum_verisi(mac, ben, olum, isim=str, esya=None):
     for e, o in zip(benim, olum):
         t, dk = e["timestamp"], e["timestamp"] / 60000
         kare, yakin_kare = min(int(dk), len(kareler) - 1), min(round(dk), len(yerler) - 1)
-        x = {"ms": t, "zaman": o["zaman"], "tur": o["tur"], "bolge": o["bolge"], "derin": o["derin"], "dusman": o["dusman"], "eksik": [isim(kisi[i]["sampiyon"]) for i in o["eksik"]], "katil": None, "tekrar": [],
+        x = {"ms": t, "zaman": o["zaman"], "tur": o["tur"], "bolge": o["bolge"], "derin": o["derin"], "dusman": o["dusman"], "acilis": o["acilis"], "eksik": [isim(kisi[i]["sampiyon"]) for i in o["eksik"]], "katil": None, "tekrar": [],
              "verilen": e.get("bounty", 0) + e.get("shutdownBounty", 0), "odul": e.get("shutdownBounty", 0), "altin": 0, "alinan": None, "dost": None}
         k = e["killerId"]
         if k in dusman:
@@ -164,6 +164,11 @@ def ders(r, gecmis=(), isim=str, esya=None, anlar=()):
         isler.append((300 * len(L), f"{len(L)} kez takımın eksikken dövüşüp öldün" if len(L) > 1 else "Takımın eksikken dövüşüp öldün",
                       "; ".join(f"{x['zaman']}: {ve(x['eksik'])} ölüydü" for x in L) + ".",
                       "Arkadaşın ölünce geri çekil; o dönene kadar yalnız kendi tarafındaki dalgayı al."))
+    L = [x for x in O if x["acilis"] and x["acilis"][0] < x["acilis"][1]]
+    if L:
+        isler.append((400 * len(L), f"{len(L)} dövüşte herkesten önce öldün, takımın dövüşü kaybetti" if len(L) > 1 else "Bir dövüşte herkesten önce öldün, takımın dövüşü kaybetti",
+                      "; ".join(f"{x['zaman']}: takımından {x['acilis'][1]}, rakipten {x['acilis'][0]} kişi öldü" if x["acilis"][0] else f"{x['zaman']}: takımından {x['acilis'][1]} kişi öldü, rakipten kimse ölmedi" for x in L) + ".",
+                      "Rakibin ana yetenekleri harcanana kadar geride bekle; dövüşü sen başlatacaksan önce takımının arkanda olduğuna bak."))
     katil = Counter(x["katil"] for x in O if x["katil"])
     if katil and katil.most_common(1)[0][1] >= 3:
         ad, n = katil.most_common(1)[0]
