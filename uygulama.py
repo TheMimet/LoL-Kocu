@@ -20,6 +20,7 @@ import lig as lig_verisi
 import lolkoc
 import meta
 import oneri
+import tekrar
 
 PORT = 47653
 KILIT = threading.Lock()  # aynı anda tek indirme; diğer istekler beklemez
@@ -318,6 +319,8 @@ class Istek(BaseHTTPRequestHandler):
                 self.yanit(200, canli_mac(canli.simdi()))
             except (lolkoc.Hata, OSError) as e:
                 self.yanit(502, {"hata": f"Canlı maç bilgisi alınamadı: {e}"})
+        elif u.path == "/api/tekrar":
+            self.yanit(200, tekrar.DURUM)
         elif u.path == "/api/oneri":
             self.oneri({k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()})
         elif u.path == "/api/meta":
@@ -379,6 +382,11 @@ class Istek(BaseHTTPRequestHandler):
                     raise lolkoc.Hata("Bu şampiyon tanınmıyor.")
                 istemci.goster(no)
                 self.yanit(200, {})
+            elif self.path == "/api/tekrar":
+                g = self.govde()
+                if not re.fullmatch(r"[A-Z0-9]+_\d+", g["id"]) or not (lolkoc.VERI / f"{g['id']}.json").exists():
+                    raise lolkoc.Hata("Bu maç kayıtlarında yok.")
+                self.yanit(200, tekrar.ac(g["id"], min(max(int(g["sn"]), 0), 7200), g.get("izin") is True))
             elif self.path == "/api/not":
                 g = self.govde()
                 not_yaz(g["rol"], g["rakip"], g["metin"])
