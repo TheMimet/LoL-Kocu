@@ -104,11 +104,11 @@ class Meta(unittest.TestCase):
         turler = {3031: (3031, "esya"), 3004: (3004, "esya"), 3006: (3006, "bot")}
         a, b = ["QEWQQRQEQEREE", [1054, 2003, 3340], [3006, 3031, 3004], [10, 30, 0]], ["WEQWWRWEWEREE", [1055], [3004, 3031], [10, 30, 0]]
         o = meta.oynanis([a] * 30 + [b] * 10, turler)
-        self.assertEqual(o, {"n": 40, "yetenek": ["QEW", 30, 40, "QEWQQRQEQER"], "ilk": [[1054, 2003], 30], "yol": [[3031, 30, 40], [3004, 30, 30]], "hasar": [.25, .75, 0]})
+        self.assertEqual(o, {"n": 40, "yetenek": ["QEW", 30, 40, "QEWQQRQEQER"], "ilk": [[1054, 2003], 30], "yol": [[3031, 30, 40], [3004, 30, 30]], "yollar": [[[3031, 30, 40], [3004, 30, 30]]], "hasar": [.25, .75, 0]})
         self.assertIsNone(meta.oynanis([a] * 5, turler))
         z = {"z": [a] * 10}
         g = meta.ozetle([mac(True) | z] * 25, self.veri["no"], turler)["TOP"]["Garen"]
-        self.assertEqual(oneri.oynanis(g, self.veri)["yol"][0][0][0], 3031)
+        self.assertEqual(oneri.oynanis(g, self.veri)["yollar"][0][0][0][0], 3031)
         self.assertIsNone(oneri.oynanis({}, self.veri))  # eski özet
 
     def test_sans_katsayilari(self):
@@ -135,6 +135,37 @@ class Meta(unittest.TestCase):
         self.assertIn("Takımındaki Annie ile üst liglerde %60 kazanıyor (50 maç)", v["Garen"]["iyi"])
         self.assertIn("Takımındaki Annie ile üst liglerde %40 kazanıyor (50 maç)", darius["kotu"])
         self.assertEqual({x["ad"] for x in sayfa}, {"Garen"})
+
+    def test_esya_yollari(self):
+        turler = {e: (e, "esya") for e in (3031, 3004, 3071, 3072)}
+        L = lambda n, *yol: [["QEWQQRQEQEREE", [1054], [*yol], [1, 0, 0]]] * n
+        o = meta.oynanis(L(40, 3031, 3004) + L(20, 3004, 3031) + L(14, 3071), turler)  # 14 maçlık yol az
+        self.assertEqual(o["yollar"], [[[3031, 40, 74], [3004, 40, 40]], [[3004, 20, 74], [3031, 20, 20]]])
+        self.assertEqual(o["yol"], o["yollar"][0])
+        self.assertEqual(meta.oynanis(L(30), turler)["yollar"], [])
+        for ozet in (o, {k: x for k, x in o.items() if k != "yollar"}):  # eski özette tek yol var
+            self.assertEqual(oneri.oynanis({"oynanis": ozet}, self.veri)["yollar"][0][0], [[3031, self.veri["esya"]["3031"]], 40, 74])
+
+    def test_rakibe_gore_esya(self):
+        roller, turler = list(lolkoc.ROL), {3111: (3111, "bot"), 3047: (3047, "bot"), 3071: (3071, "esya")}
+        hasar = {"Annie": [20, 0, 100, 0], "Darius": [20, 100, 0, 0], "Garen": [20, 50, 50, 0]}
+        kisi = lambda no, rol, esya: [no, rol, 1, *FETIH, esya, [4, 12]]
+        # Garen üstte: rakip Annie'lerse (büyü) 3111, Darius'larsa (fiziksel) 3047; 3071 hep aynı
+        m = lambda no, esya: {"k": [*(kisi(86, r, [esya, 3071]) for r in roller), *(kisi(no, r, []) for r in roller)]}
+        L = [m(1, 3111)] * 30 + [m(122, 3047)] * 30
+        t = meta.tercihler(L, self.veri["no"], turler, hasar)
+        self.assertEqual(t["roller"]["TOP"], {"Garen": [30, 30, [[3047, 30, 0], [3111, 0, 30]]]})
+        self.assertEqual(meta.tercihler(L[20:40], self.veri["no"], turler, hasar)["roller"]["TOP"], {})  # az maç
+        self.assertIsNone(meta.tercihler([mac(True)], self.veri["no"], turler, hasar))  # eşyasız eski kayıt
+        istat = {"yama": "1.1", "mac": 60, "tarih": "2026-01-01", "roller": {}, "hasar": hasar, "tercih": t}
+        for rakipler, tur in ((["Annie"] * 5, 1), (["Darius"] * 5, -1), (["Annie"] * 3, None)):
+            with mock.patch.object(meta, "yukle", return_value=istat):
+                v = oneri.oner("TOP", "", [], self.veri, ben="Garen", rakipler=rakipler)
+            self.assertEqual(v["rakipTuru"] and v["rakipTuru"]["tur"], tur)
+        self.assertEqual(v["secenekler"][0]["tercih"], {"mac": [30, 30], "esya": [[[3047, self.veri["esya"]["3047"]], 1, 0], [[3111, self.veri["esya"]["3111"]], 0, 1]]})
+        del istat["tercih"]  # eski özet
+        self.assertIsNone(oneri.rakip_turu(["Annie"] * 5, istat))
+        self.assertIsNone(oneri.tercih("TOP", "Garen", istat, self.veri))
 
     def test_yama_gecisi(self):
         y = lambda **s: [{"yama": k[1:].replace("_", ".")} for k, n in s.items() for _ in range(n)]

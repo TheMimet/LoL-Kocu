@@ -119,7 +119,19 @@ def oynanis(m, veri):
     if not o:
         return None
     ad = lambda k: [k, veri["esya"].get(str(k), "")]
-    return {**o, "ilk": [[ad(k) for k in o["ilk"][0]], o["ilk"][1]], "yol": [[ad(k), n, toplam] for k, n, toplam in o["yol"]]}
+    return {**o, "ilk": [[ad(k) for k in o["ilk"][0]], o["ilk"][1]], "yollar": [[[ad(k), n, toplam] for k, n, toplam in yol] for yol in o.get("yollar") or [o["yol"]] if yol]}
+
+
+def rakip_turu(rakipler, istat):
+    """Görünen rakiplerin büyü payı ve türü (-1 fiziksel ağırlıklı, 0 karışık, 1 büyü ağırlıklı); dörtten az rakip biliniyorsa None"""
+    t, pay = istat.get("tercih"), meta.buyu_payi(rakipler, istat.get("hasar", {}))
+    return None if not t or pay is None else {"pay": pay, "tur": (pay >= t["esik"][1]) - (pay <= t["esik"][0])}
+
+
+def tercih(rol, ad, istat, veri):
+    """Üst ligde rakibin hasar türüne göre değişen eşyalar: [[no, ad], fiziksel ağırlıklıda oranı, büyü ağırlıklıda oranı]"""
+    k = ((istat.get("tercih") or {}).get("roller", {}).get(rol) or {}).get(ad)
+    return k and {"mac": k[:2], "esya": [[[e, veri["esya"][str(e)]], f / k[0], b / k[1]] for e, f, b in k[2] if str(e) in veri["esya"]]}
 
 
 def ikilileri(rol, istat, veri):
@@ -277,7 +289,7 @@ def oner(rol, rakip, maclar, veri, kapali=(), ben="", rakipler=(), takim=()):
         # Ölçülen sayfalar önde; elle yazılanlardan yalnızca bu şampiyona özel olanlar kalır
         sayfalar = olculen_sayfa + (sayfalar if ad in HAVUZ[rol] or not olculen_sayfa else [])
         return puan, {
-            "ad": veri["sampiyon"][ad][0], "anahtar": ad, "ustun": iyi_esles, "ust": [m["n"], m["g"]], "iyi": iyi, "kotu": kotu, "plan": b["plan"], "sayfalar": sayfalar, "donanim": donanim(m, veri), "oynanis": oynanis(m, veri),
+            "ad": veri["sampiyon"][ad][0], "anahtar": ad, "ustun": iyi_esles, "ust": [m["n"], m["g"]], "iyi": iyi, "kotu": kotu, "plan": b["plan"], "sayfalar": sayfalar, "donanim": donanim(m, veri), "oynanis": oynanis(m, veri), "tercih": tercih(rol, ad, istat, veri),
             "mac": len(benim), "galibiyet": sum(r["ben"]["kazandi"] for r in benim),
             "karsiMac": len(karsi), "karsiGalibiyet": kk}
 
@@ -290,7 +302,7 @@ def oner(rol, rakip, maclar, veri, kapali=(), ben="", rakipler=(), takim=()):
     return {"yama": veri["yama"], "rakip": veri["sampiyon"][rakip][0] if rakip else None, "bilinen": bool(kayit),
             "etiketler": [ETIKET[e] for e in etiketler], "uyari": uyari,
             "ipuclari": [m for e, m in IPUCU[rol].items() if e in etiketler],
-            "takimda": len(rakipler), "denge": {"rakip": hasar_dengesi(rakipler, istat), "takim": hasar_dengesi({*takim, ben}, istat)}, "istat": {k: istat[k] for k in ("yama", "mac", "tarih")},
+            "takimda": len(rakipler), "rakipTuru": rakip_turu(rakipler, istat), "denge": {"rakip": hasar_dengesi(rakipler, istat), "takim": hasar_dengesi({*takim, ben}, istat)}, "istat": {k: istat[k] for k in ("yama", "mac", "tarih")},
             "secenekler": [k for i, k in enumerate(sirali) if i < 12 or k["ustun"] or k["mac"] > 1]}
 
 
