@@ -266,6 +266,19 @@ class OyuncuArama(unittest.TestCase):
             self.assertEqual(lolkoc.api_topla(20), 0)  # yeni maç sayılmaz
             self.assertIn('"yetenek"', dosya.read_text(encoding="utf-8"))
 
+    def test_konumsuz_eski_mac_tamamlanir(self):
+        with mock.patch.object(lolkoc, "istek", self.riot):
+            lolkoc.api_topla(20)
+            dosya = lolkoc.VERI / "EUW1_1.json"
+            eski = dosya.read_text(encoding="utf-8").replace('"yerler"', '"eski"')
+            dosya.write_text(eski, encoding="utf-8")
+            riot = lambda yol, *a: (_ for _ in ()).throw(urllib.error.HTTPError(yol, 404, "", {}, None)) if yol.endswith("/timeline") else self.riot(yol, *a)
+            with mock.patch.object(lolkoc, "istek", riot):
+                self.assertEqual(lolkoc.api_topla(0), 0)
+            self.assertEqual(dosya.read_text(encoding="utf-8"), eski)  # çizelge silinmişse eldeki kayıt kalır
+            self.assertEqual(lolkoc.api_topla(0), 0)
+            self.assertIn('"yerler"', dosya.read_text(encoding="utf-8"))
+
     def test_rozetler(self):
         with mock.patch.object(lolkoc, "istek", self.riot):
             lolkoc.api_topla(20)

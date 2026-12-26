@@ -54,6 +54,17 @@ class Lig(unittest.TestCase):
         self.assertAlmostEqual(ben, 10 / 14)
         self.assertAlmostEqual(ort, 20 / 56)
 
+    def test_hedef_kiyasi(self):
+        ejder = lambda sn, takim: {"type": "ELITE_MONSTER_KILL", "monsterType": "DRAGON", "killerTeamId": takim, "timestamp": sn * 1000, "position": {"x": 9800, "y": 4400}}
+        mac = mac_kur([ejder(900, 100), kesim(1195, 1, 6), ejder(1200, 200)])
+        mac["yerler"] = [{str(p): [9500, 4500, 0] if p > 5 else [1500, 12000, 0] for p in range(1, 11)} for _ in range(31)]
+        L = [lolkoc.incele(mac, mac["oyuncular"][0])]
+        with mock.patch.object(lig, "yukle", return_value={"tarih": "", "ligler": lig.ozetle([("GOLD", mac), ("IRON", mac)])}):
+            self.assertEqual(lig.hedef_kiyasi(L), {"yakin": [.5, .5], "uzak": [.25, 1], "olu": [.25, 0]})
+            self.assertIsNone(lig.hedef_kiyasi([]))
+        with mock.patch.object(lig, "yukle", return_value={"tarih": "", "ligler": {"GOLD": {"roller": {"TOP": {}}}}}):
+            self.assertIsNone(lig.hedef_kiyasi(L))  # eski özet
+
     def test_durum(self):
         mac = mac_kur([kesim(800, 1, 6), kesim(1000, 1, 6), kesim(1400, 1, 6), kesim(1600, 1, 6)])
         for k in mac["kareler"]:

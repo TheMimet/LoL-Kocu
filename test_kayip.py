@@ -68,6 +68,16 @@ class Kayip(unittest.TestCase):
         r["hata"]["acilis"] = "1 kez"
         self.assertIn("1 dövüşte herkesten önce öldün, 1 tanesini takımın kaybetti", kayip.iz("acilis", [r]))
 
+    def test_hedefler(self):
+        al = lambda sn, tur, takim: {"type": "ELITE_MONSTER_KILL", "monsterType": tur, "killerTeamId": takim, "timestamp": sn * 1000, "position": {"x": 9800, "y": 4400}}
+        olay = [al(600, "DRAGON", 200), al(900, "DRAGON", 100), al(1200, "BARON_NASHOR", 200), kesim(1495, 1, 6, xy=(9000, 5000)), al(1500, "DRAGON", 200), al(1560, "HORDE", 200)]
+        r = inceleme([0] * 31, olay)
+        self.assertEqual(kayip.hedefler([r]), [])  # konumu olmayan eski kayıt "yanında değildi" sayılmaz
+        r["mac"]["yerler"] = [{str(p): [9500, 4500, 0] if dk < 18 else [1500, 12000, 0] for p in range(1, 11)} for dk in range(31)]
+        self.assertEqual([(x["zaman"], x["ad"], x["aldik"], x["durum"], x["once"], x["bolge"]) for x in kayip.hedefler([r])],
+                         [("25:00", "ejder", False, "olu", 5, "nehir"), ("20:00", "Baron", False, "uzak", None, "üst koridor"), ("15:00", "ejder", True, "yakin", None, "nehir")])  # 10:00: üst koridor, koridor evresi
+        self.assertEqual(len(lolkoc.hedef_yerleri(r["mac"], r["mac"]["oyuncular"][1])), 4)
+
     def test_baronlar(self):
         baron = lambda sn, takim: {"type": "ELITE_MONSTER_KILL", "monsterType": "BARON_NASHOR", "killerTeamId": takim, "timestamp": sn * 1000}
         kule = lambda sn, takim: {"type": "BUILDING_KILL", "buildingType": "TOWER_BUILDING", "teamId": takim, "timestamp": sn * 1000, "position": {"x": 1, "y": 1}}
