@@ -280,6 +280,9 @@ def mac_lp(maclar, gecmis):
     return sonuc
 
 
+ESKI_ADET = 5  # her güncellemede konumu eksik kaç eski maç yeniden indirilir; ortak sunucunun Riot sınırını doldurmasın
+
+
 def api_topla(adet, kimlik=None):
     """Oyuncunun (verilmezse program sahibinin) yeni maçlarını indirir: kaç tane indirdiği."""
     ayar = ayarlar()
@@ -304,10 +307,20 @@ def api_topla(adet, kimlik=None):
         ILERLEME["yapilan"] += 1
         return yeni and not var
 
-    maclar = istek(f"/lol/match/v5/matches/by-puuid/{puuid}/ids?count={adet}", anahtar, bolge)
-    ILERLEME["toplam"] = len(maclar)
+    def tamamla(mid):
+        try:
+            indir(mid)
+        except (urllib.error.URLError, TimeoutError, ConnectionError):  # Riot çok eski maçların çizelgesini siler; eldeki kayıt kalır
+            pass
+
+    hepsi = istek(f"/lol/match/v5/matches/by-puuid/{puuid}/ids?count={max(adet, 100)}", anahtar, bolge)
+    maclar = hepsi[:adet]
+    eski = [m for m in hepsi[adet:] if (y := VERI / f"{m}.json").exists() and '"yerler"' not in y.read_text(encoding="utf-8")][:ESKI_ADET]
+    ILERLEME["toplam"] = len(maclar) + len(eski)
     with ThreadPoolExecutor(4) as havuz:
-        return sum(havuz.map(indir, maclar))
+        yeni = sum(havuz.map(indir, maclar))
+        list(havuz.map(tamamla, eski))
+    return yeni
 
 
 # --- Analiz ----------------------------------------------------------------
@@ -372,18 +385,21 @@ def canlanma(sv, dk):
     return CANLANMA[max(1, min(sv, 18)) - 1] * (1 + ek)
 
 
+def olu_mu(mac, k, t):
+    """k olayında ölen oyuncu t anında (ms) hâlâ ölü mü? Canlanma süresi ölümden önceki dakikanın seviyesinden hesaplanır."""
+    if not 0 < t - k["timestamp"] < 80000:
+        return False
+    dk = k["timestamp"] / 60000
+    return k["timestamp"] + 1000 * canlanma(seviye(mac["kareler"][min(int(dk), len(mac["kareler"]) - 1)][str(k["victimId"])][1]), dk) > t
+
+
 def eksikler(mac, kesim, e, takim):
     """Yeni başlayan bir dövüşte ölen oyuncunun o an ölü takım arkadaşları; takım rakipten daha eksik değilse boş"""
     t = e["timestamp"]
     once = [k for k in kesim if k["timestamp"] < t and k["victimId"] != e["victimId"]]
     if t < EKSIK_DK * 60000 or any(t - k["timestamp"] <= EKSIK_ARA * 1000 for k in once):
         return []
-
-    def olu(k):
-        dk = k["timestamp"] / 60000
-        return k["timestamp"] + 1000 * canlanma(seviye(mac["kareler"][min(int(dk), len(mac["kareler"]) - 1)][str(k["victimId"])][1]), dk) > t
-
-    yok = {k["victimId"] for k in once if t - k["timestamp"] < 80000 and olu(k)}
+    yok = {k["victimId"] for k in once if olu_mu(mac, k, t)}
     biz = [i for i in yok if takim[i] == takim[e["victimId"]]]
     return sorted(biz) if len(biz) > len(yok) - len(biz) else []
 
@@ -473,6 +489,33 @@ def _hasar(liste, takim=None):
         k = (h["name"], ad)
         kaynak[k] = kaynak.get(k, 0) + h["magicDamage"] + h["physicalDamage"] + h["trueDamage"]
     return sum(kaynak.values()), kaynak
+
+
+HEDEFLER = {"DRAGON", "BARON_NASHOR", "RIFTHERALD", "ATAKHAN"}  # larvalar üçlü geldiği için girmez
+HEDEF_YAKIN = 4000  # hedefe bundan yakın olan oradadır; konum dakikada bir yazıldığı için yaklaşıktır
+
+
+def hedef_yerleri(mac, ben):
+    """Ejder, Baron, Alamet ve Atakhan alınırken oyuncu neredeydi: [{ms, ad, aldik, durum: olu|uzak|yakin, bolge, once}], oluş sırasıyla.
+    once: ölüyse kaç saniye önce öldüğü. Konumu olmayan eski kayıtlarda boş: yalnız ölümler sayılsaydı oranlar yanlış çıkardı."""
+    yerler, pid = mac.get("yerler") or [], str(ben["pid"])
+    olum = [e for e in mac["olaylar"] if e["type"] == "CHAMPION_KILL" and e["victimId"] == ben["pid"]]
+    sonuc = []
+    for e in mac["olaylar"]:
+        t, kare = e["timestamp"], round(e["timestamp"] / 60000)
+        if e["type"] != "ELITE_MONSTER_KILL" or e["monsterType"] not in HEDEFLER or e.get("killerTeamId") not in (100, 200) or "position" not in e:
+            continue
+        if ben["rol"] == "TOP" and t < 14 * 60000 and e["monsterType"] == "DRAGON":  # koridor evresinde üsttekinin ejdere gelmesi beklenmez
+            continue
+        kare = min(kare, len(yerler) - 1)
+        if kare < 0 or pid not in yerler[kare]:
+            continue
+        yer, son = yerler[kare][pid], next((k for k in reversed(olum) if olu_mu(mac, k, t)), None)
+        x, y = (son["position"]["x"], son["position"]["y"]) if son else yer[:2]
+        sonuc.append({"ms": t, "ad": CANAVAR[e["monsterType"]], "aldik": e["killerTeamId"] == ben["takim"], "bolge": bolge(*cevir(x, y, ben["takim"])),
+                      "durum": "olu" if son else "yakin" if uzaklik({"x": x, "y": y}, e["position"]) <= HEDEF_YAKIN else "uzak",
+                      "once": round((t - son["timestamp"]) / 1000) if son else None})
+    return sonuc
 
 
 def inceleme(mac, ben, olum, adet=6, isim=str):

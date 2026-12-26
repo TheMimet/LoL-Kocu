@@ -29,6 +29,8 @@ OLCU = (("Ölüm", 10), ("CS", 1), ("Öldürme + asist", 10))  # olculer() sıra
 ARALIK = 1.25  # saniye; sınır 120 saniyede 100 istek
 
 
+DURUM = ("yakin", "uzak", "olu")  # lolkoc.hedef_yerleri
+
 # kod: (ad, ne sayılıyor, yerine ne yapılmalı)
 HATA = {
     "erken": ("Koridorda geri düşmek", "15. dakikada rol rakibinden en az 500 altın geride olmak", "Kötü eşleşmede takas yerine dalgayı kulene yakın tut; ilk hedef kazanmak değil, farkı küçük tutmak."),
@@ -40,6 +42,7 @@ HATA = {
     "harcanmamis": ("Altını harcamadan ölmek", "En az 2 kez, üstünde 1000 ve üstü altınla ölmek", "Bir eşya parçasına altının yettiyse ilk güvenli anda üsse dön."),
     "bedel": ("Hedef öncesi ölmek", "En az 2 ölümün ardından bir dakika içinde yakındaki kulenin, ejderin ya da Baron'un gitmesi", "Ejder ve Baron çıkmadan bir dakika önce riskli dövüşe girme; ölüysen hedef de gider."),
     "eksik": ("Takımı eksikken dövüşmek", "14. dakikadan sonra, takımından rakipten daha çok kişi ölüyken başlayan bir dövüşte, kendi üssü dışında ölmek", "Arkadaşın ölünce geri çekil; o dönene kadar yalnız kendi tarafındaki dalgayı al."),
+    "acilis": ("Dövüşte herkesten önce ölmek", "14. dakikadan sonra, en az üç kişinin öldüğü en az 2 dövüşte ilk ölen olmak", "Rakibin ana yetenekleri harcanana kadar menzilin dışında bekle; başlatan sensen önce takımının arkanda olduğuna bak."),
     "gec": ("Geç oyunda tek yakalanmak", "25. dakikadan sonra takım savaşı dışında ölmek", "Geç oyunda tek ölüm maçı bitirebilir: dalgaya giderken de takımının yetişeceği yerde kal."),
     "harita": ("Erken oyunda haritaya katılmamak", "Orman ya da orta koridorda, ilk 15 dakikada rol rakibin dışındakilere en fazla 1 öldürme ya da asist", "Kampını ya da dalganı bitirince en yakın koridora bak: rakip öne çıktıysa git, çıkmadıysa zorlamadan dön."),
     "cs": ("Düşük CS", "Dakikada rol hedefinin altında CS toplamak (üst ve orta 6,5; alt 7)", "Dövüş yokken en yakın dalga ya da kamp; geçen her boş dalga yaklaşık bir can değerindedir."),
@@ -121,10 +124,27 @@ def asama_kiyasi(L, roller):
     return sonuc
 
 
+def hedef_kiyasi(L):
+    """Hedefler alınırken oyuncunun ölü, uzakta ya da orada olma payı için, aynı rolleri aynı ağırlıkta oynayan lig ortalaması ve
+    o durumda takımın hedefi alma oranı: {durum: [pay, alma oranı]}. Özet eskiyse None."""
+    say, roller = Counter(r["ben"]["rol"] for r in L for _ in lolkoc.hedef_yerleri(r["mac"], r["ben"])), {}
+    for d in yukle()["ligler"].values():
+        for rol, t in d["roller"].items():
+            for k, (n, g) in t.get("hedef", {}).items():
+                x = roller.setdefault(rol, {k: [0, 0] for k in DURUM})[k]
+                x[:] = [x[0] + n, x[1] + g]
+    if not say or any(rol not in roller or not all(n for n, _ in roller[rol].values()) for rol in say):
+        return None
+    n = sum(say.values())
+    pay = {k: sum(a * roller[rol][k][0] / sum(x for x, _ in roller[rol].values()) for rol, a in say.items()) / n for k in DURUM}
+    alma = {k: sum(a * roller[rol][k][1] / roller[rol][k][0] for rol, a in say.items()) / n for k in DURUM}
+    return {k: [pay[k], alma[k]] for k in DURUM}
+
+
 def ozetle(maclar):
     """maclar: (lig, maç). {lig: {"mac", "durum": [önde, başa baş, geride][0, 1, 2+ ölüm] = [n, galibiyet], "roller": {rol: {"n", "g", "hata": {kod: [kaç oyuncuda, kaçı kazandı]},
-    "asama": [herkesin, kazananların olculer() toplamı]}}}}"""
-    sonuc = {k: {"mac": 0, "durum": bos_durum(), "roller": {r: {"n": 0, "g": 0, "hata": {h: [0, 0] for h in HATA}, "asama": [[[0] * 4 for _ in kayip.ASAMA] for _ in range(2)]} for r in lolkoc.ROL}} for k in LIGLER}
+    "asama": [herkesin, kazananların olculer() toplamı], "hedef": {durum: [hedef, kaçını takımı aldı]}}}}}"""
+    sonuc = {k: {"mac": 0, "durum": bos_durum(), "roller": {r: {"n": 0, "g": 0, "hata": {h: [0, 0] for h in HATA}, "asama": [[[0] * 4 for _ in kayip.ASAMA] for _ in range(2)], "hedef": {k: [0, 0] for k in DURUM}} for r in lolkoc.ROL}} for k in LIGLER}
     for kume, mac in maclar:
         sonuc[kume]["mac"] += 1
         for p in mac["oyuncular"]:
@@ -136,6 +156,9 @@ def ozetle(maclar):
             ekle(t["asama"][0], o)
             if p["kazandi"]:
                 ekle(t["asama"][1], o)
+            for h in lolkoc.hedef_yerleri(mac, p):
+                t["hedef"][h["durum"]][0] += 1
+                t["hedef"][h["durum"]][1] += h["aldik"]
             for h in hatalar(lolkoc.incele(mac, p)):
                 t["hata"][h][0] += 1
                 t["hata"][h][1] += p["kazandi"]
@@ -169,7 +192,7 @@ def sayfa(maclar, rol="", kume=""):
         hata = 1.96 / d["n"] ** .5  # iki oran farkının yaklaşık %95 payı; altındaki fark gösterilmez
         ligler[k] = {"n": d["n"], "mac": d["mac"], "ust": ust, "asama": asama_kiyasi(L, veri["ligler"][k]["roller"]), "liste": sorted((s for s in satir if s["kaybeden"] - s["kazanan"] > hata), key=lambda s: s["kazanan"] - s["kaybeden"]),
                      "fark": sorted((s for s in satir if s["ust"] is not None and s["hepsi"] - s["ust"] > hata), key=lambda s: s["ust"] - s["hepsi"])}
-    return {"tarih": veri["tarih"], "kume": kume, "benimMac": len(L), "benimDurum": benim_durum, "durum": [[[sum(d["durum"][i][j][k] for d in veri["ligler"].values()) for k in (0, 1)] for j in range(3)] for i in range(3)], "benim": {h: benim[h] for h in HATA}, "ligler": ligler}
+    return {"tarih": veri["tarih"], "kume": kume, "benimMac": len(L), "benimDurum": benim_durum, "durum": [[[sum(d["durum"][i][j][k] for d in veri["ligler"].values()) for k in (0, 1)] for j in range(3)] for i in range(3)], "benim": {h: benim[h] for h in HATA}, "hedef": hedef_kiyasi(L), "ligler": ligler}
 
 
 def ozet(dosyalar):
