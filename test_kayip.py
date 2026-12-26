@@ -78,6 +78,14 @@ class Kayip(unittest.TestCase):
                          [("25:00", "ejder", False, "olu", 5, "nehir"), ("20:00", "Baron", False, "uzak", None, "üst koridor"), ("15:00", "ejder", True, "yakin", None, "nehir")])  # 10:00: üst koridor, koridor evresi
         self.assertEqual(len(lolkoc.hedef_yerleri(r["mac"], r["mac"]["oyuncular"][1])), 4)
 
+        # Dakika başlarında uzakta görünse de hedefi alanlar ya da yanındaki dövüşe katılanlar oradadır
+        durum = lambda *olay: [x["durum"] for x in lolkoc.hedef_yerleri({**r["mac"], "olaylar": list(olay)}, r["ben"])]
+        self.assertEqual(durum(al(1290, "DRAGON", 200)), ["uzak"])
+        self.assertEqual(durum({**al(1290, "DRAGON", 100), "assistingParticipantIds": [1]}), ["yakin"])
+        self.assertEqual(durum(kesim(1270, 6, 1, xy=(9000, 5000)), al(1290, "DRAGON", 200)), ["yakin"])
+        self.assertEqual(durum(kesim(1270, 6, 1, xy=(2000, 12000)), al(1290, "DRAGON", 200)), ["uzak"])
+        self.assertEqual(durum(al(1025, "DRAGON", 200)), ["yakin"])  # 17. dakikada yakında
+
     def test_baronlar(self):
         baron = lambda sn, takim: {"type": "ELITE_MONSTER_KILL", "monsterType": "BARON_NASHOR", "killerTeamId": takim, "timestamp": sn * 1000}
         kule = lambda sn, takim: {"type": "BUILDING_KILL", "buildingType": "TOWER_BUILDING", "teamId": takim, "timestamp": sn * 1000, "position": {"x": 1, "y": 1}}
