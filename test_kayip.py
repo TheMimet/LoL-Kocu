@@ -84,7 +84,6 @@ class Kayip(unittest.TestCase):
         self.assertEqual(durum({**al(1290, "DRAGON", 100), "assistingParticipantIds": [1]}), ["yakin"])
         self.assertEqual(durum(kesim(1270, 6, 1, xy=(9000, 5000)), al(1290, "DRAGON", 200)), ["yakin"])
         self.assertEqual(durum(kesim(1270, 6, 1, xy=(2000, 12000)), al(1290, "DRAGON", 200)), ["uzak"])
-        self.assertEqual(durum(al(1025, "DRAGON", 200)), ["yakin"])  # 17. dakikada yakında
 
     def test_baronlar(self):
         baron = lambda sn, takim: {"type": "ELITE_MONSTER_KILL", "monsterType": "BARON_NASHOR", "killerTeamId": takim, "timestamp": sn * 1000}

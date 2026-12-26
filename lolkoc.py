@@ -497,8 +497,9 @@ HEDEF_YAKIN = 4000  # hedefe bundan yakın olan oradadır
 
 def hedef_yerleri(mac, ben):
     """Ejder, Baron, Alamet ve Atakhan alınırken oyuncu neredeydi: [{ms, ad, aldik, durum: olu|uzak|yakin, bolge, once}], oluş sırasıyla.
-    Konum dakikada bir yazılır: hedeften önceki ya da sonraki kayıtta yakında olan, hedefin alınmasına ya da yanındaki bir ölüme
-    30 saniye içinde katılan oyuncu orada sayılır. once: ölüyse kaç saniye önce öldüğü. Konumu olmayan eski kayıtlarda boş: yalnız ölümler sayılsaydı oranlar yanlış çıkardı."""
+    Konum dakikada bir yazılır; en yakın kayıtta uzakta görünse de hedefin alınmasına ya da 30 saniye içinde yanındaki bir ölüme
+    katılan oyuncu orada sayılır. once: ölüyse kaç saniye önce öldüğü. Konumu olmayan eski kayıtlarda boş: yalnız ölümler
+    sayılsaydı oranlar yanlış çıkardı."""
     yerler, pid = mac.get("yerler") or [], str(ben["pid"])
     kesim = [e for e in mac["olaylar"] if e["type"] == "CHAMPION_KILL"]
     olum = [e for e in kesim if e["victimId"] == ben["pid"]]
@@ -514,7 +515,7 @@ def hedef_yerleri(mac, ben):
         if kare < 0 or pid not in yerler[kare]:
             continue
         yer, son = yerler[kare][pid], next((k for k in reversed(olum) if olu_mu(mac, k, t)), None)
-        yakin = katildi(e) or any(pid in yerler[i] and uzaklik(dict(zip("xy", yerler[i][pid])), e["position"]) <= HEDEF_YAKIN for i in {min(t // 60000, kare), min(t // 60000 + 1, len(yerler) - 1)}) \
+        yakin = katildi(e) or uzaklik(dict(zip("xy", yer)), e["position"]) <= HEDEF_YAKIN \
             or any(katildi(k) and abs(k["timestamp"] - t) <= 30000 and uzaklik(k["position"], e["position"]) <= HEDEF_YAKIN for k in kesim)
         x, y = (son["position"]["x"], son["position"]["y"]) if son else yer[:2]
         sonuc.append({"ms": t, "ad": CANAVAR[e["monsterType"]], "aldik": e["killerTeamId"] == ben["takim"], "bolge": bolge(*cevir(x, y, ben["takim"])),
