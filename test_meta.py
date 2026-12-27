@@ -84,10 +84,10 @@ class Meta(unittest.TestCase):
         self.assertEqual(oneri.donanim({}, self.veri)["n"], 0)  # eski özet
 
     def test_cizelge(self):
-        kare = lambda farklar, olay=(): {"events": [*olay], "participantFrames": {str(k): {"totalGold": 500 + farklar * (k == 1), "damageStats": {f"{t}DamageDoneToChampions": k for t in ("physical", "magic", "true")}} for k in range(1, 11)}}
+        kare = lambda farklar, olay=(): {"events": [*olay], "participantFrames": {str(k): {"xp": 0, "totalGold": 500 + farklar * (k == 1), "damageStats": {f"{t}DamageDoneToChampions": k for t in ("physical", "magic", "true")}} for k in range(1, 11)}}
         al = lambda sn, no, e="ITEM_PURCHASED", **k: {"type": e, "timestamp": sn * 1000, "participantId": 1, **({"itemId": no} if no else {}), **k}
         olay = [al(5, 1054), al(6, 2003), al(300, 1001), al(400, 3031), al(500, 1001), al(9, 0, "SKILL_LEVEL_UP", skillSlot=1), al(99, 0, "SKILL_LEVEL_UP", skillSlot=3)]
-        c = meta.cizelge_ozeti({"info": {"frames": [kare(0, olay), kare(700)]}})
+        c = meta.cizelge_ozeti({"info": {"frames": [kare(0, olay), kare(700)]}}, mac(True)["k"])
         self.assertEqual((c["f"], c["z"][0], c["z"][1][0]), ([0, 700], ["QE", [1054, 2003], [1001, 3031], [1, 1, 1]], ""))
 
     def test_hasar_dengesi(self):
@@ -166,6 +166,33 @@ class Meta(unittest.TestCase):
         del istat["tercih"]  # eski özet
         self.assertIsNone(oneri.rakip_turu(["Annie"] * 5, istat))
         self.assertIsNone(oneri.tercih("TOP", "Garen", istat, self.veri))
+
+    def test_seviye_farklari(self):
+        # Üstteki oyuncu (1) her dakika rakibinden (6) 100, 11. seviyeden sonra 300 fazla kazanır; 6. dakikada 6., 12. dakikada 11. seviyedir
+        xp = lambda dk: 0 if dk < 6 else 2400 if dk < 12 else 7300
+        altin = lambda no, dk: 500 + 400 * dk + (no == 1) * (100 * dk + 200 * max(0, dk - 12))
+        kareler = [{str(no): {"xp": xp(dk), "totalGold": altin(no, dk)} for no in range(1, 11)} for dk in range(17)]
+        s = meta.seviye_farklari(kareler, mac(True)["k"])
+        self.assertEqual(s[0], [[5, 500], [6, 600], [3, 900], [0, 0]])  # ilk dakika ve yarım kalan son dakika sayılmaz
+        self.assertEqual((s[5][0], s[1][0]), ([5, -500], [5, 0]))
+        self.assertEqual([meta.seviye_dilimi(x) for x in (0, 1720, 2400, 6120, 7300, 13020, 14700)], [0, 0, 1, 1, 2, 2, 3])
+
+    def test_seviye_gucu(self):
+        def L(fark, n=40):  # Garen maçtan maça +-20 oynar
+            return [mac(True) | {"s": [[[5, 5 * f], [0, 0], [0, 0], [0, 0]] for f in (x, 0, 0, 0, 0, -x, 0, 0, 0, 0)]} for x in (fark - 20, fark + 20) for _ in range(n // 2)]
+        g = meta.seviye_gucu(L(50) + [mac(True)], self.veri["no"])["TOP"]
+        self.assertEqual((g["Garen"][0][:2], g["Garen"][1:], g["Darius"][0][1]), ([40, 50], [None] * 3, -50))
+        self.assertAlmostEqual(g["Garen"][0][2], 1.96 * 20 / 40 ** .5, 1)
+        self.assertNotIn("TOP", meta.seviye_gucu(L(50, 20), self.veri["no"]))
+        istat = lambda *d: {"seviye": {"TOP": {"Garen": [*d]}}}
+        durum = lambda *d: oneri.seviye_gucu("TOP", "Garen", istat(*d))
+        self.assertEqual(durum([90, -29, 19], [90, 5, 20], [90, 52, 31], [50, 20, 70]), {"not": False, "durum": [-1, 0, 1, None], "olcum": [[90, -29, 19], [90, 5, 20], [90, 52, 31], [50, 20, 70]]})
+        for x in (durum([50, 20, 70], None, None, None), oneri.seviye_gucu("TOP", "Garen", {})):  # ölçüm sonuç vermiyorsa elle yazılmış not
+            self.assertEqual((x["not"], x["durum"]), (True, [1, 1, None, None]))
+        self.assertIsNone(oneri.seviye_gucu("TOP", "Malphite", {}))
+        with mock.patch.object(meta, "yukle", return_value={"yama": "1.1", "mac": 103, "tarih": "2026-01-01", "roller": self.roller, "seviye": g and {"TOP": g}}):
+            v = oneri.oner("TOP", "Darius", [], self.veri, ben="Garen")
+        self.assertEqual((v["secenekler"][0]["seviye"]["durum"][0], v["rakipSeviye"]["durum"][0]), (1, -1))
 
     def test_yama_gecisi(self):
         y = lambda **s: [{"yama": k[1:].replace("_", ".")} for k, n in s.items() for _ in range(n)]
