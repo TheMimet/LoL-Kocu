@@ -87,9 +87,9 @@ def ayikla(mac):
             "yasak": sorted({y["championId"] for t in b["teams"] for y in t["bans"]} - {-1})}
 
 
-def seviye_dilimi(xp):
+def seviye_dilimi(seviye):
     """0: 1-5. seviye, 1: 6-10, 2: 11-15, 3: 16 ve üstü (ultinin geliştiği seviyeler)"""
-    return min(3, (max(1, lolkoc.seviye(xp)) - 1) // 5)
+    return min(3, max(0, seviye - 1) // 5)
 
 
 def seviye_farklari(kareler, k):
@@ -101,7 +101,7 @@ def seviye_farklari(kareler, k):
         dilim = [[0, 0] for _ in range(4)]
         fark = [kare[ben]["totalGold"] - kare[rakip]["totalGold"] for kare in kareler[:-1]]
         for i in range(1, len(fark) - 1):
-            d = dilim[seviye_dilimi(kareler[i][ben]["xp"])]
+            d = dilim[seviye_dilimi(lolkoc.seviye(kareler[i][ben]["xp"]))]
             d[0] += 1
             d[1] += fark[i + 1] - fark[i]
         sonuc.append(dilim)

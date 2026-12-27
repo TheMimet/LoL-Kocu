@@ -26,7 +26,7 @@ def izle():
         time.sleep(.0005)
 i = threading.Thread(target=izle); i.start()
 p = serit.Pencere()
-p.goster((-3000, 0, 1920, 1080), 'hedef', 'satır'); serit.katman.mesajlar(); time.sleep(.3)
+p.goster((-3000, 0, 1920, 1080), 'hedef', 'satır', ('Güçlü seviyendesin (6-10)', '#a3afff')); serit.katman.mesajlar(); time.sleep(.3)
 gorunur = u.IsWindowVisible(wintypes.HWND(p.serit.no))
 p.serit.gizle(); p.goster((-3000, 0, 1920, 1080), None, 'satır'); serit.katman.mesajlar(); time.sleep(.2)
 if u.GetActiveWindow(): olay.append('etkin')
@@ -52,6 +52,17 @@ class SeritTesti(unittest.TestCase):
         self.assertEqual(serit.satirlar(oyuncu(120, 2), 1200, HAZIR, serit.CsHizi())[1], "CS/dk 6,2 (ortalaman 6,5)   Ölüm 2 (kazandığın maçlarda 4,1)")
         bos = {"hedef": None, "cs": None, "olum": None}
         self.assertEqual(serit.satirlar(oyuncu(30, 1, "UTILITY"), 1200, bos, serit.CsHizi()), (None, "Ölüm 1"))
+
+    def test_seviye(self):
+        ben = lambda sv, ad="FiddleSticks", rol="JUNGLE": {**oyuncu(0, rol=rol), "level": sv, "rawChampionName": f"game_character_displayname_{ad}"}
+        with mock.patch.object(serit.uygulama, "sampiyonlar", return_value=("1", {"fiddlesticks": ("Fiddlesticks", "Fiddlesticks")}, {})), mock.patch.object(serit.meta, "yukle", return_value={}):
+            durum = serit.seviye_durumu(ben(1))
+            self.assertEqual(durum, [-1, None, 1, 1])  # yazım farkı şampiyonu bulmayı engellemez
+            for p in (ben(1, "Yeni"), ben(1, rol=""), oyuncu(0)):
+                self.assertIsNone(serit.seviye_durumu(p))
+        self.assertEqual([(y := serit.seviye_yazisi(ben(sv), durum)) and y[0] for sv in (1, 5, 6, 11, 18)], ["Zayıf seviyendesin (1-5)"] * 2 + [None, "Güçlü seviyendesin (11-15)", "Güçlü seviyendesin (16+)"])
+        self.assertIsNone(serit.seviye_yazisi(ben(3), [0, 1, 1, 1]))  # başa baş
+        self.assertIsNone(serit.seviye_yazisi(ben(3), None))
 
     def test_benim(self):
         baska = {**oyuncu(0), "riotId": "Baska#TR1"}
