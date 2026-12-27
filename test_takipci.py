@@ -13,10 +13,14 @@ class TakipTesti(unittest.TestCase):
         t.adim(set(), 12)
         self.assertEqual(t.adim({ISTEMCI}, 16), ["ac"])
 
-    def test_mac_baslayinca_serit_bir_kez_acilir(self):
+    def test_mac_surerken_serit_istenir_hakki_bitince_istenmez(self):
         t = Takip()
-        t.adim({ISTEMCI}, 0)
-        self.assertEqual([t.adim({ISTEMCI, OYUN}, s) for s in (4, 8)], [["serit"], []])
+        self.assertEqual(t.adim({ISTEMCI}, 0), ["ac"])
+        self.assertEqual([t.adim({ISTEMCI, OYUN}, s) for s in (4, 8)], [["serit"], ["serit"]])  # açıksa calistir() ikincisini açmaz
+        t.serit = 0
+        self.assertEqual(t.adim({ISTEMCI, OYUN}, 12), [])
+        t.adim({ISTEMCI}, 16)
+        self.assertEqual(t.adim({ISTEMCI, OYUN}, 20), ["serit"])  # yeni maç
 
     def test_mac_bitince_uc_kez_dener(self):
         t = Takip()

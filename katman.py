@@ -4,6 +4,7 @@ tkinter kullanılmaz: ilk penceresini kendiliğinden öne alır, oyundaysa klavy
 tıklamayı ve klavyeyi alttaki programa bırakır.
 """
 import ctypes
+import time
 from ctypes import wintypes
 
 P, I, F = ctypes.c_void_p, ctypes.c_int, ctypes.c_float
@@ -22,6 +23,7 @@ _pencere = _bagla(user32, "CreateWindowExW", P, wintypes.DWORD, wintypes.LPCWSTR
 _goster = _bagla(user32, "ShowWindow", I, P, I)
 _yok_et = _bagla(user32, "DestroyWindow", I, P)
 _katmanla = _bagla(user32, "UpdateLayeredWindow", I, P, P, P, P, P, P, wintypes.DWORD, P, wintypes.DWORD)
+_siraya = _bagla(user32, "SetWindowPos", I, P, P, I, I, I, I, wintypes.UINT)
 _mesaj_al = _bagla(user32, "PeekMessageW", I, P, P, wintypes.UINT, wintypes.UINT, wintypes.UINT)
 _mesaj_ver = _bagla(user32, "DispatchMessageW", ctypes.c_ssize_t, P)
 _dc = _bagla(gdi32, "CreateCompatibleDC", P, P)
@@ -32,6 +34,10 @@ _sil = _bagla(gdi32, "DeleteObject", I, P)
 
 class Kutu(ctypes.Structure):
     _fields_ = [("x", F), ("y", F), ("w", F), ("h", F)]
+
+
+class Nokta(ctypes.Structure):
+    _fields_ = [("x", F), ("y", F)]
 
 
 class Baslat(ctypes.Structure):
@@ -53,7 +59,8 @@ def _al(ad, *deger):
 
 
 def _argb(renk):
-    return wintypes.DWORD(0xFF000000 | int(renk[1:], 16))
+    """#rrggbb ya da saydamlığıyla #rrggbbaa"""
+    return wintypes.DWORD(int(renk[7:] or "ff", 16) << 24 | int(renk[1:7], 16))
 
 
 def hazirla():
@@ -70,6 +77,7 @@ class Tuval:
         _g("GdipSetTextRenderingHint", self.g, 3)
         _g("GdipSetInterpolationMode", self.g, 7)
         _g("GdipSetPixelOffsetMode", self.g, 2)
+        _g("GdipSetSmoothingMode", self.g, 4)
         genel = _al("GdipStringFormatGetGenericTypographic")
         self.bicim = _al("GdipCloneStringFormat", genel)
         _g("GdipSetStringFormatFlags", self.bicim, 0x1000)  # tek satır
@@ -80,6 +88,21 @@ class Tuval:
     def dolgu(self, x, y, w, h, renk):
         f = _al("GdipCreateSolidFill", _argb(renk))
         _g("GdipFillRectangleI", self.g, f, round(x), round(y), round(w), round(h))
+        _g("GdipDeleteBrush", f)
+
+    def panel(self, x, y, w, h, ust, alt, kenar):
+        """Yukarıdan aşağı renk geçişli, ince kenarlı kutu"""
+        x, y, w, h = round(x), round(y), round(w), round(h)
+        f = _al("GdipCreateLineBrush", ctypes.byref(Nokta(x, y - 1)), ctypes.byref(Nokta(x, y + h + 1)), _argb(ust), _argb(alt), 0)
+        _g("GdipFillRectangleI", self.g, f, x, y, w, h)
+        _g("GdipDeleteBrush", f)
+        for k in ((x, y, w, 1), (x, y + h - 1, w, 1), (x, y + 1, 1, h - 2), (x + w - 1, y + 1, 1, h - 2)):
+            self.dolgu(*k, kenar)
+
+    def baklava(self, x, y, r, renk):
+        """Ortası (x, y) olan eşkenar dörtgen"""
+        f = _al("GdipCreateSolidFill", _argb(renk))
+        _g("GdipFillPolygon", self.g, f, (Nokta * 4)((x, y - r), (x + r, y), (x, y + r), (x - r, y)), 4, 0)
         _g("GdipDeleteBrush", f)
 
     def _font(self, aile, boy):
@@ -116,8 +139,8 @@ class Tuval:
 
 class Katman:
     """Her zaman üstte duran, hiç etkinleşmeyen pencere"""
-    def __init__(self, opaklik):
-        self.opaklik, self.acik = round(255 * opaklik), False
+    def __init__(self):
+        self.acik = False
         self.no = _pencere(STIL, "Static", "LoL Koçu", 0x80000000, 0, 0, 1, 1, None, None, None, None)
         if not self.no:
             raise ctypes.WinError()
@@ -128,14 +151,27 @@ class Katman:
         _g("GdipCreateHBITMAPFromBitmap", tuval.bit, ctypes.byref(bit), wintypes.DWORD(0))
         dc = _dc(None)
         eski = _sec(dc, bit)
-        karisim = (ctypes.c_ubyte * 4)(0, 0, self.opaklik, 1)
-        _katmanla(self.no, None, ctypes.byref(wintypes.POINT(x, y)), ctypes.byref(wintypes.SIZE(tuval.w, tuval.h)), dc, ctypes.byref(wintypes.POINT(0, 0)), 0, karisim, 2)
+        oldu = self._bas(255 if self.acik else 0, ctypes.byref(wintypes.POINT(x, y)), ctypes.byref(wintypes.SIZE(tuval.w, tuval.h)), dc, ctypes.byref(wintypes.POINT(0, 0)))
         _sec(dc, eski)
         _dc_sil(dc)
         _sil(bit)
+        if not oldu:
+            raise OSError("pencere çizilemedi")
         if not self.acik:
             self.acik = True
             _goster(self.no, 4)  # SW_SHOWNOACTIVATE
+            self.uste()
+            for i in range(1, 7):  # birden belirmesin
+                self._bas(255 * i // 6)
+                time.sleep(.02)
+
+    def _bas(self, opaklik, yer=None, boyut=None, dc=None, bas=None):
+        return _katmanla(self.no, None, yer, boyut, dc, bas, 0, (ctypes.c_ubyte * 4)(0, 0, opaklik, 1), 2)
+
+    def uste(self):
+        """Sonradan açılan başka bir üst pencerenin altında kaldıysa yeniden öne alır; yerini, boyunu ve odağı değiştirmez"""
+        if self.acik:
+            _siraya(self.no, P(-1), 0, 0, 0, 0, 0x1 | 0x2 | 0x10 | 0x200)
 
     def gizle(self):
         if self.acik:
