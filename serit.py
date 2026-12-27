@@ -1,7 +1,7 @@
 """Oyunun üstünde, tıklamayı geçiren iki pencere.
 
 Yükleme ekranı: herkesin lig, galibiyet ve ustalık bilgisi (canli.py) oyundaki kendi kartının üstünde; adını gizleyen gizli kalır, maç başlayınca kapanır.
-Oyun içi şerit: maçın hedefi, kendi CS hızın ve ölüm sayın. Yalnızca oyunun resmî Live Client Data API'sini okur; oyunun belleğine
+Oyun içi şerit: maçın hedefi, kendi CS hızın, ölüm sayın ve şampiyonunun şu anki seviyende güçlü mü zayıf mı olduğu. Yalnızca oyunun resmî Live Client Data API'sini okur; oyunun belleğine
 ve penceresine dokunmaz. Maçta rakip bilgisi, bekleme süresi ya da "şimdi şunu yap" uyarısı gösterilmez (Riot kuralları).
 """
 import ctypes
@@ -19,12 +19,15 @@ import canli
 import istemci
 import katman
 import lolkoc
+import meta
+import oneri
 import uygulama
 
 ADRES = "https://127.0.0.1:2999/liveclientdata/allgamedata"
 KILIT_PORT = 47656
 OYUN_SINIFI = "RiotWindowClass"
 ZEMIN, YAZI, SOLUK, VURGU = "#11110f", "#f4f0e6", "#b3ada0", "#ff4d27"
+SEVIYE = {1: ("Güçlü", "#a3afff"), -1: ("Zayıf", "#ff8a6d")}  # başa baş ve belirsiz seviyelerde bir şey yazılmaz
 YAZITIPI = "Bahnschrift SemiBold Condensed"
 # Yükleme ekranındaki kartlar, 1920x1080'de piksel (16.12 sürümünün ekran görüntüsünden ölçüldü): sıranın ortası, iki kartın
 # ve iki takımın arası; bilginin eni ve alt kenarı (şampiyon adının hemen üstü)
@@ -63,6 +66,22 @@ def oku():
 
 def benim(veri):
     return next((p for p in veri["allPlayers"] if p["riotId"] == veri["activePlayer"].get("riotId")), None)
+
+
+def seviye_durumu(p):
+    """Oyuncunun şampiyonu için dört seviye dilimindeki durum (oneri.seviye_gucu); bilinmiyorsa None"""
+    ad = uygulama.sampiyonlar()[1].get(p.get("rawChampionName", "").rsplit("_", 1)[-1].lower(), ("",))[0]
+    g = oneri.seviye_gucu(p["position"], ad, meta.yukle()) if ad and p["position"] in lolkoc.ROL else None
+    return g and g["durum"]
+
+
+def seviye_yazisi(p, durum):
+    """(yazı, renk): şampiyon şu anki seviyesinde güçlü ya da zayıfsa"""
+    d = meta.seviye_dilimi(p.get("level", 0))
+    if not durum or durum[d] not in SEVIYE:
+        return None
+    ad, renk = SEVIYE[durum[d]]
+    return f"{ad} seviyendesin ({('1-5', '6-10', '11-15', '16+')[d]})", renk
 
 
 def hazirlik(maclar, rol):
@@ -194,19 +213,24 @@ class Pencere:
             t.sil()
             self.cizili[pencere] = icerik
 
-    def goster(self, yer, ust, alt):
+    def goster(self, yer, ust, alt, seviye=None):
+        """seviye: seviye_yazisi(); alt satırın başında, kendi renginde"""
         o = max(.8, yer[3] / 1080)
+        metin, renk = seviye or ("", SOLUK)
 
         def ciz():
             olcu = katman.Tuval(1, 1, ZEMIN)
-            en = max(olcu.olc(ust or "", YAZITIPI, 19 * o)[0], olcu.olc(alt, "Segoe UI", 13 * o)[0])
+            bas = olcu.olc(metin, "Segoe UI", 13 * o)[0] + 14 * o if metin else 0
+            en = max(olcu.olc(ust or "", YAZITIPI, 19 * o)[0], bas + olcu.olc(alt, "Segoe UI", 13 * o)[0])
             olcu.sil()
             t = katman.Tuval(round(en + 26 * o), round((62 if ust else 34) * o), ZEMIN)
             if ust:
                 t.yazi(12 * o, 20 * o, ust, YAZITIPI, 19 * o, YAZI)
-            t.yazi(12 * o, t.h - 18 * o, alt, "Segoe UI", 13 * o, SOLUK)
+            if metin:
+                t.yazi(12 * o, t.h - 18 * o, metin, "Segoe UI", 13 * o, renk)
+            t.yazi(12 * o + bas, t.h - 18 * o, alt, "Segoe UI", 13 * o, SOLUK)
             return t, yer[0] + 12, yer[1] + 12
-        self._bas(self.serit, (yer, ust, alt), ciz)
+        self._bas(self.serit, (yer, ust, alt, seviye), ciz)
 
     def yukleme_goster(self, yer, kart):
         """Her oyuncunun bilgisi kendi kartında, şampiyon adının üstünde; oyunun boyuna göre ölçeklenir"""
@@ -248,10 +272,10 @@ def calistir():
         kutu["bitti"] = kutu.get("bitti") or basladi
         if p and hazir is None:
             pencere.yukleme.gizle()
-            hazir = hazirlik(lolkoc.yukle(100), p["position"])
+            hazir = {**hazirlik(lolkoc.yukle(100), p["position"]), "seviye": seviye_durumu(p)}
         yer = oyun_yeri()
         if yer and p:
-            pencere.goster(yer, *satirlar(p, veri["gameData"]["gameTime"], hazir, hiz))
+            pencere.goster(yer, *satirlar(p, veri["gameData"]["gameTime"], hazir, hiz), seviye_yazisi(p, hazir["seviye"]))
         else:
             pencere.serit.gizle()
         if yer and kutu.get("kart") and not kutu["bitti"]:

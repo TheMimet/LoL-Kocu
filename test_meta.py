@@ -175,7 +175,7 @@ class Meta(unittest.TestCase):
         s = meta.seviye_farklari(kareler, mac(True)["k"])
         self.assertEqual(s[0], [[5, 500], [6, 600], [3, 900], [0, 0]])  # ilk dakika ve yarım kalan son dakika sayılmaz
         self.assertEqual((s[5][0], s[1][0]), ([5, -500], [5, 0]))
-        self.assertEqual([meta.seviye_dilimi(x) for x in (0, 1720, 2400, 6120, 7300, 13020, 14700)], [0, 0, 1, 1, 2, 2, 3])
+        self.assertEqual([meta.seviye_dilimi(x) for x in (0, 1, 5, 6, 10, 11, 15, 16, 18)], [0, 0, 0, 1, 1, 2, 2, 3, 3])
 
     def test_seviye_gucu(self):
         def L(fark, n=40):  # Garen maçtan maça +-20 oynar
