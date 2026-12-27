@@ -121,6 +121,8 @@ python -m unittest
 
 Yeni sürüm yayınlamak için `guncelleme.py` içindeki `SURUM` artırılıp `main` dalına gönderilir. Kurulu programlar kendiliğinden güncellenir.
 
+Tanıtım sitesi `docs/` klasöründedir ve ortak sunucuyla birlikte yayınlanır: `cd araci && npx wrangler deploy`. Riot herkese açık kullanıma izin verince `araci/wrangler.toml` içindeki `HERKESE_ACIK` değeri `"1"` yapılıp yeniden yayınlanır; kurulu programlar davet kodunu sormayı kendiliğinden bırakır.
+
 </details>
 
 ---

@@ -7,6 +7,7 @@
 """
 import json
 import os
+import random
 import struct
 import subprocess
 import sys
@@ -77,6 +78,15 @@ def giris(ayar):
     return g
 
 
+def herkese_acik():
+    """Ortak sunucu davet kodu istemiyor mu? Riot onaylayınca sunucuda açılır, program güncellemesi gerekmez."""
+    try:
+        with urllib.request.urlopen(urllib.request.Request(f"{ARACI}/durum", headers={"User-Agent": "lolkoc/1.0"}), timeout=5) as y:
+            return json.load(y).get("acik") is True
+    except (OSError, ValueError, AttributeError):  # sunucuya ulaşılamıyorsa kod istenir
+        return False
+
+
 def oyuncu(ham, kaynak):
     p = {k: (ham[a[kaynak]] if k in METIN else int(ham[a[kaynak]])) for k, a in ALAN.items()}
     p["cs"] = p.pop("minyon") + p.pop("orman")
@@ -132,7 +142,7 @@ def istek(yol, anahtar, bolge="europe"):
             if e.code == 429:
                 sn = int(e.headers.get("Retry-After", 10))
                 ILERLEME["bekle"] = time.time() + sn
-                time.sleep(sn)
+                time.sleep(sn + random.random() * 3)  # bekleyen herkes aynı anda yüklenmesin
             elif not dogrudan and e.code in (401, 502):
                 try:
                     metin = json.load(e)["hata"]

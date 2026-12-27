@@ -32,6 +32,33 @@ test("kodsuz, yabancı adresli ve yazan istekler Riot'a gitmez", async () => {
   const r = await worker.fetch(new Request("https://x.dev/europe/lol/match/v5/matches/EUW1_1", { headers: { "X-Davet": "" } }), {});
   assert.equal(r.status, 401);
 });
+test("herkese açıkken kod sorulmaz, program bunu /durum'dan öğrenir", async () => {
+  const y = "/europe/lol/match/v5/matches/EUW1_1", git = (yol, ek) => worker.fetch(new Request("https://x.dev" + yol), { ...env, ...ek });
+  globalThis.fetch = async () => new Response("[1]");
+  assert.deepEqual(await (await git("/durum", {})).json(), { acik: false });
+  assert.deepEqual(await (await git("/durum", { HERKESE_ACIK: "1" })).json(), { acik: true });
+  assert.equal((await git(y, { HERKESE_ACIK: "0" })).status, 401);
+  assert.equal((await git(y, { HERKESE_ACIK: "1" })).status, 200);
+  assert.equal((await git("/evil.com/x", { HERKESE_ACIK: "1" })).status, 400);
+});
+test("çok istek yapan bilgisayar bekletilir, isteği Riot'a gitmez", async () => {
+  let gitti = false, kim;
+  globalThis.fetch = async () => ((gitti = true), new Response("[1]"));
+  const r = await worker.fetch(new Request("https://x.dev/europe/lol/match/v5/matches/EUW1_1", { headers: { "X-Davet": "kod-bir", "CF-Connecting-IP": "192.0.2.1" } }),
+    { ...env, KISI_SINIRI: { limit: async (o) => ((kim = o.key), { success: false }) } });
+  assert.deepEqual([r.status, r.headers.get("Retry-After"), gitti, kim], [429, "60", false, "192.0.2.1"]);
+});
+test("anahtarın sınırı dolunca yalnız o bölge bekler", async () => {
+  const dolu = (tur) => new Response("", { status: 429, headers: { "Retry-After": "37", "X-Rate-Limit-Type": tur } });
+  await iste("/kr/lol/match/v5/matches/KR_1", { cevap: dolu("method") });
+  await iste("/kr/lol/match/v5/matches/KR_1");
+  assert.ok(giden);
+  await iste("/kr/lol/match/v5/matches/KR_1", { cevap: dolu("application") });
+  const r = await iste("/kr/lol/match/v5/matches/KR_1");
+  assert.deepEqual([r.status, r.headers.get("Retry-After"), giden], [429, "37", null]);
+  await iste("/europe/lol/match/v5/matches/EUW1_1");
+  assert.ok(giden);
+});
 test("Riot hataları: anahtar sorunu gizlenir, bekleme süresi iletilir", async () => {
   const y = "/europe/lol/match/v5/matches/EUW1_1";
   let r = await iste(y, { cevap: new Response("GIZLI", { status: 403 }) });

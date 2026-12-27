@@ -3,3 +3,17 @@ main = "worker.js"
 compatibility_date = "2026-12-01"
 workers_dev = true
 compatibility_flags = ["global_fetch_strictly_public"]
+keep_vars = true
+
+# Riot onaylamadan "1" yapma: kişisel anahtarla herkese açık kullanım yasak
+[vars]
+HERKESE_ACIK = "0"
+
+[assets]
+directory = "../docs"
+
+# Bilgisayar başına dakikada 120 istek: ilk kurulum yaklaşık 50, bir maç yaklaşık 25 istek yapar
+[[ratelimits]]
+name = "KISI_SINIRI"
+namespace_id = "2801"
+simple = { limit = 120, period = 60 }

@@ -159,12 +159,22 @@ class SunucuTesti(unittest.TestCase):
         self.assertEqual(kur("a1#T1", "kod\nRIOT_API_KEY=x")[0], 400)
         with mock.patch.object(lolkoc, "istek", side_effect=lolkoc.Hata("Davet kodun geçerli değil.")):
             self.assertEqual(kur("a1#T1", "yanlis-kod"), (400, {"hata": "Davet kodun geçerli değil.", "anahtar": False}))
+        with mock.patch.object(lolkoc, "herkese_acik", return_value=False):
+            self.assertEqual(kur("a1#T1", "")[0], 400)
         self.assertEqual(lolkoc.ayarlar(), {})  # çalışmayan kod kaydedilmez
         with mock.patch.object(lolkoc, "oyuncu_bul", return_value=("Ab#T1", "p", "europe", "tr1")):
             self.assertEqual(kur("ab#t1", "dogru-kod")[0], 200)
             self.assertEqual(kur("ab#t1", "")[0], 200)  # boş bırakılan kod korunur
         self.assertEqual(lolkoc.ayarlar(), {"RIOT_ID": "Ab#T1", "DAVET": "dogru-kod"})
         self.assertTrue(self.iste("GET", "/api/durum")[1]["davetli"])
+
+    def test_herkese_acikken_kod_gerekmez(self):
+        (self.kok / ".env").unlink()
+        with mock.patch.object(lolkoc, "herkese_acik", return_value=True), \
+                mock.patch.object(lolkoc, "oyuncu_bul", return_value=("Ab#T1", "p", "europe", "tr1")):
+            self.assertEqual(self.iste("GET", "/api/kurulum"), (200, {"acik": True}))
+            self.assertEqual(self.iste("POST", "/api/kurulum", json.dumps({"kimlik": "ab#t1", "davet": ""}), **{"X-Lolkoc": "1"})[0], 200)
+        self.assertEqual(lolkoc.ayarlar(), {"RIOT_ID": "Ab#T1", "DAVET": uygulama.KODSUZ})
 
 
 if __name__ == "__main__":
