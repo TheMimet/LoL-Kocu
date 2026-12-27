@@ -213,9 +213,12 @@ def anahtar_yaz(anahtar):
     lolkoc.ayar_yaz(RIOT_API_KEY=anahtar)
 
 
+KODSUZ = "herkese-acik"  # kod yerine yazılır; sunucu herkese açıkken koda bakmaz, kapanırsa kod ister
+
+
 def kurulum(kimlik, davet):
     """İlk açılış ve hesap değiştirme: kod ve oyuncu gerçekten çalışıyorsa kaydeder."""
-    davet = davet or lolkoc.ayarlar().get("DAVET", "")
+    davet = davet or lolkoc.ayarlar().get("DAVET", "") or (KODSUZ if lolkoc.herkese_acik() else "")
     if not re.fullmatch(r"[A-Za-z0-9-]{8,64}", davet):
         raise lolkoc.Hata("Davet kodunu eksiksiz yaz.")
     tam = lolkoc.oyuncu_bul(kimlik, davet)[0]
@@ -297,6 +300,8 @@ class Istek(BaseHTTPRequestHandler):
         elif u.path == "/api/durum":
             q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
             self.yanit(200, durum(q.get("rol", ""), kimlik(q.get("oyuncu"))))
+        elif u.path == "/api/kurulum":
+            self.yanit(200, {"acik": lolkoc.herkese_acik()})
         elif u.path == "/api/ilerleme":
             i = lolkoc.ILERLEME
             self.yanit(200, {**i, "bekle": max(0, round(i["bekle"] - time.time()))})

@@ -99,6 +99,11 @@ class Guncelleme(unittest.TestCase):
             with self.assertRaisesRegex(lolkoc.Hata, metin):
                 lolkoc.istek(yol, "davet-kodu", "tr1")
 
+    def test_herkese_acik_mi(self):
+        for cevap, beklenen in (((200, b'{"acik": true}'), True), ((200, b'{"acik": false}'), False), ((401, b"{}"), False), ((200, b"[]"), False)):
+            Sahte.cevap["/durum"] = cevap  # 401: bu özelliği bilmeyen eski sunucu
+            self.assertIs(lolkoc.herkese_acik(), beklenen)
+
 
 if __name__ == "__main__":
     unittest.main()
