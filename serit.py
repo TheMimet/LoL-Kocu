@@ -1,10 +1,12 @@
 """Oyunun üstünde, tıklamayı geçiren iki pencere.
 
 Yükleme ekranı: herkesin lig, galibiyet ve ustalık bilgisi (canli.py) oyundaki kendi kartının üstünde; adını gizleyen gizli kalır, maç başlayınca kapanır.
-Oyun içi şerit: maçın hedefi, kendi CS hızın, ölüm sayın ve şampiyonunun şu anki seviyende güçlü mü zayıf mı olduğu. Yalnızca oyunun resmî Live Client Data API'sini okur; oyunun belleğine
+Oyun içi şerit: maçın hedefi, kendi CS hızın ve ölüm sayın (kendi maçlarının aynı dakikasıyla yan yana), şampiyonunun şu anki
+seviyende güçlü mü zayıf mı olduğu. Veri arka planda okunur, çizim hiç beklemez. Yalnızca oyunun resmî Live Client Data API'sini okur; oyunun belleğine
 ve penceresine dokunmaz. Maçta rakip bilgisi, bekleme süresi ya da "şimdi şunu yap" uyarısı gösterilmez (Riot kuralları).
 """
 import ctypes
+import http.client
 import json
 import re
 import socket
@@ -26,13 +28,18 @@ import uygulama
 ADRES = "https://127.0.0.1:2999/liveclientdata/allgamedata"
 KILIT_PORT = 47656
 OYUN_SINIFI = "RiotWindowClass"
-ZEMIN, YAZI, SOLUK, VURGU = "#11110f", "#f4f0e6", "#b3ada0", "#ff4d27"
-SEVIYE = {1: ("Güçlü", "#a3afff"), -1: ("Zayıf", "#ff8a6d")}  # başa baş ve belirsiz seviyelerde bir şey yazılmaz
-YAZITIPI = "Bahnschrift SemiBold Condensed"
+# Oyunun kendi arayüzünün renkleri: lacivert siyah zemin, ince altın kenar, krem yazı
+UST, ALT_RENK, KENAR, CIZGI = "#0d1a2ae0", "#010a13f0", "#785a28c0", "#c8aa6e33"
+ALTIN, YAZI, SOLUK, IYI, KOTU = "#c8aa6e", "#f0e6d2", "#a9a596", "#8fb8ff", "#ff9a6b"
+LIG_RENK = {"IRON": "#a39c97", "BRONZE": "#c98b62", "SILVER": "#b4c2cc", "GOLD": "#e6bd63", "PLATINUM": "#5fc7ba", "EMERALD": "#45d08f",
+            "DIAMOND": "#97abff", "MASTER": "#cf8dff", "GRANDMASTER": "#ff7a6b", "CHALLENGER": "#8adcff"}
+SEVIYE = {1: ("Güçlü", IYI), -1: ("Zayıf", KOTU)}  # başa baş ve belirsiz seviyelerde bir şey yazılmaz
+YAZITIPI, METIN = "Bahnschrift SemiBold Condensed", "Segoe UI"
 # Yükleme ekranındaki kartlar, 1920x1080'de piksel (16.12 sürümünün ekran görüntüsünden ölçüldü): sıranın ortası, iki kartın
 # ve iki takımın arası; bilginin eni ve alt kenarı (şampiyon adının hemen üstü)
 ORTA, ARA, SIRA_ARASI, EN, ALT = 955, 296, 523, 248, 406
-EN_AZ_MAC = 5  # ortalama yazmak için bu rolde gereken maç
+EN_AZ_MAC = 5  # ortalama yazmak için bu rolde, o dakikaya kadar sürmüş maç sayısı
+KOPUK = 15  # oyun bu kadar saniye yanıt vermezse eski sayılar ekranda bırakılmaz
 HEDEF = {
     "olum": "En fazla 5 ölüm", "1v1": "Bire bir dövüşten önce can, seviye ve eşya farkına bak", "yakalanma": "Görüşsüz alana tek başına girme",
     "gank": "Rakip ormancı görünmüyorken öne çıkma", "bedel": "Ejder ve Baron'dan önce ölme", "erken": "Koridorda farkı küçük tut",
@@ -54,42 +61,51 @@ def tam_ekran():
 
 
 def oku():
-    """Oyunun canlı verisi; maç yüklenmediyse ya da bittiyse None"""
+    """Oyunun canlı verisi; maç yüklenmediyse, bittiyse ya da yanıt yarım kaldıysa None"""
     tls = ssl.create_default_context()  # oyun kendi imzaladığı sertifikayı kullanır; bağlantı bu bilgisayardan çıkmaz
     tls.check_hostname, tls.verify_mode = False, ssl.CERT_NONE
     try:
         with urllib.request.urlopen(ADRES, context=tls, timeout=3) as y:
             return json.load(y)
-    except (OSError, ValueError):
+    except (OSError, ValueError, http.client.HTTPException):
         return None
 
 
 def benim(veri):
-    return next((p for p in veri["allPlayers"] if p["riotId"] == veri["activePlayer"].get("riotId")), None)
+    """Oyuncunun kendi satırı; izleyicide, tekrarda ya da liste henüz dolmadıysa None"""
+    ben = (veri.get("activePlayer") or {}).get("riotId")
+    p = next((p for p in veri.get("allPlayers") or [] if p.get("riotId") == ben), None) if ben else None
+    return p if p and {"creepScore", "deaths"} <= p.get("scores", {}).keys() else None
 
 
 def seviye_durumu(p):
     """Oyuncunun şampiyonu için dört seviye dilimindeki durum (oneri.seviye_gucu); bilinmiyorsa None"""
     ad = uygulama.sampiyonlar()[1].get(p.get("rawChampionName", "").rsplit("_", 1)[-1].lower(), ("",))[0]
-    g = oneri.seviye_gucu(p["position"], ad, meta.yukle()) if ad and p["position"] in lolkoc.ROL else None
+    g = oneri.seviye_gucu(rol, ad, meta.yukle()) if ad and (rol := p.get("position")) in lolkoc.ROL else None
     return g and g["durum"]
 
 
-def seviye_yazisi(p, durum):
-    """(yazı, renk): şampiyon şu anki seviyesinde güçlü ya da zayıfsa"""
-    d = meta.seviye_dilimi(p.get("level", 0))
-    if not durum or durum[d] not in SEVIYE:
-        return None
-    ad, renk = SEVIYE[durum[d]]
-    return f"{ad} seviyendesin ({('1-5', '6-10', '11-15', '16+')[d]})", renk
+def dakikalik(maclar, deger):
+    """Her dakika için (o dakikaya kadar sürmüş) maçların ortalaması; yeterli maç kalmayınca biter"""
+    sonuc = []
+    while len(L := [deger(r, len(sonuc)) for r in maclar if len(r["mac"]["kareler"]) > len(sonuc) + 1]) >= EN_AZ_MAC:
+        sonuc.append(sum(L) / len(L))
+    return sonuc
 
 
 def hazirlik(maclar, rol):
-    """Maçtan önce belli olanlar: bu roldeki hedef, ortalama CS hızı ve kazanılan maçlardaki ortalama ölüm"""
+    """Maçtan önce belli olanlar: bu roldeki hedef; dakika dakika ortalama CS ve kazanılan maçlardaki ortalama ölüm"""
     o = uygulama.hedef(maclar, rol)
-    rolde = [r for r in maclar if r["ben"]["rol"] == rol][:30]
-    ort = lambda L: sum(L) / len(L) if len(L) >= EN_AZ_MAC else None
-    return {"hedef": HEDEF.get(o["kod"]) if o else None, "cs": ort([r["cs"] for r in rolde]), "olum": ort([r["ben"]["d"] for r in rolde if r["ben"]["kazandi"]])}
+    rolde = [r for r in maclar if r["ben"]["rol"] == rol and r["olumler"] is not None][:30]
+    return {"hedef": HEDEF.get(o["kod"]) if o else None,
+            "cs": dakikalik(rolde, lambda r, dk: r["mac"]["kareler"][dk][str(r["ben"]["pid"])][2]),
+            "olum": dakikalik([r for r in rolde if r["ben"]["kazandi"]], lambda r, dk: sum(x["dk"] <= dk for x in r["olumler"]))}
+
+
+def ara_deger(liste, dk):
+    """Dakikalık listenin iki dakika arasındaki değeri; liste oraya kadar gitmiyorsa None"""
+    i = int(dk)
+    return liste[i] + (liste[i + 1] - liste[i]) * (dk - i) if i + 1 < len(liste) else None
 
 
 class CsHizi:
@@ -107,18 +123,26 @@ class CsHizi:
         return min(cs / (self.an / 60), (cs + 9) / dk) if self.an else (cs + 4.5) / dk
 
 
-def satirlar(p, sn, hazir, hiz):
-    """Şeritteki iki satır"""
-    yaz = lambda x: f"{x:.1f}".replace(".", ",")
+def olculer(p, sn, hazir, hiz):
+    """Şeritteki sayılar: [(ad, değer, altındaki açıklama, renk)]. Ortalamalar maç sonunun değil, bu dakikanındır."""
+    yaz, dk, sonuc = lambda x: f"{x:.1f}".replace(".", ","), sn / 60, []
     cs = hiz.hesapla(p["scores"]["creepScore"], sn)
-    alt = [f"CS/dk {yaz(cs)}" + (f" (ortalaman {yaz(hazir['cs'])})" if hazir["cs"] else "")] if cs is not None and p["position"] != "UTILITY" else []
-    alt.append(f"Ölüm {p['scores']['deaths']}" + (f" (kazandığın maçlarda {yaz(hazir['olum'])})" if hazir["olum"] is not None else ""))
-    return hazir["hedef"], "   ".join(alt)
+    if cs is not None and p.get("position") != "UTILITY":
+        ort = ara_deger(hazir["cs"], dk)
+        ort = ort and ort / dk
+        sonuc.append(("CS/dk", yaz(cs), f"ortalaman {yaz(ort)}" if ort else "", KOTU if ort and cs <= ort - .5 else IYI if ort and cs >= ort + .5 else YAZI))
+    olum, ort = p["scores"]["deaths"], ara_deger(hazir["olum"], dk)
+    sonuc.append(("Ölüm", str(olum), "" if ort is None else f"galibiyette {yaz(ort)}", KOTU if ort is not None and olum >= ort + 1 else YAZI))
+    d, durum = meta.seviye_dilimi(p.get("level", 0)), hazir.get("seviye")
+    if p.get("level") and durum and durum[d] in SEVIYE:
+        sonuc.append((f"Seviye {p['level']}", SEVIYE[durum[d]][0], f"{('1-5', '6-10', '11-15', '16+')[d]} arası" if d < 3 else "16 ve sonrası", SEVIYE[durum[d]][1]))
+    return sonuc
 
 
 def oyun_yeri():
     """Oyun öndeyse sol üst köşesi ve boyutu, değilse None"""
     u = ctypes.windll.user32
+    u.GetForegroundWindow.restype = wintypes.HWND
     pencere, ad = u.GetForegroundWindow(), ctypes.create_unicode_buffer(64)
     u.GetClassNameW(wintypes.HWND(pencere), ad, 64)
     if ad.value != OYUN_SINIFI:
@@ -126,7 +150,7 @@ def oyun_yeri():
     n, r = wintypes.POINT(0, 0), wintypes.RECT()
     u.ClientToScreen(wintypes.HWND(pencere), ctypes.byref(n))
     u.GetClientRect(wintypes.HWND(pencere), ctypes.byref(r))
-    return n.x, n.y, r.right, r.bottom
+    return (n.x, n.y, r.right, r.bottom) if r.right >= 640 and r.bottom >= 360 else None  # simge durumundayken boyutu sıfırdır
 
 
 def kartlar(m, kayit):
@@ -154,13 +178,18 @@ def oyun_kaydi():
         return ""
 
 
+def kisi_lig(k, kuyruk=0):
+    """(sıra, lig): maçın sırasındaki ligi, orada derecesi yoksa öbürü; derecesiz ya da gizliyse (None, {})"""
+    sira = ("esnek", "solo") if kuyruk == 440 else ("solo", "esnek")
+    ad = next((s for s in sira if (k["lig"] or {}).get(s)), None)
+    return ad, k["lig"][ad] if ad else {}
+
+
 def kisi_metni(k, kuyruk=0):
     """Bir oyuncunun kartına yazılacaklar; şampiyon, ad, rün ve büyüler kartta zaten var"""
     if k["lig"] is None:
         return ["Adını gizliyor"]
-    sira = ("esnek", "solo") if kuyruk == 440 else ("solo", "esnek")
-    ad = next((s for s in sira if k["lig"].get(s)), None)
-    l = k["lig"].get(ad) or {}
+    ad, l = kisi_lig(k, kuyruk)
     n = l.get("g", 0) + l.get("m", 0)
     ayni, karsi = k["tanisik"]["ayni"], k["tanisik"]["karsi"]
     p = k["ustalik"]["puan"]
@@ -186,51 +215,117 @@ def canli_oku():
     return m if m and m.get("kisiler") else None
 
 
+def yaz(mesaj):
+    """Takipçinin günlüğüne yazar; günlük yazılamıyorsa oyun üstü pencere bundan etkilenmez"""
+    import takipci  # takipçi de bu modülü kullanır
+    try:
+        takipci.yaz(mesaj)
+    except OSError:
+        pass
+
+
+def bir_kez(mesaj, yazilan=set()):
+    """Saniyede birkaç kez yinelenebilen hatalar günlüğe bir kez yazılır"""
+    if mesaj not in yazilan:
+        yazilan.add(mesaj)
+        yaz(mesaj)
+
+
 def yukleme_oku(kutu):
     """Arka planda: Riot maçı yayımlayana ya da maç başlayana kadar dener, sonucu kutuya koyar."""
     bas, m = time.monotonic(), None
     while not kutu.get("bitti"):
-        m = m or canli_oku()
-        k = m and kartlar(m, oyun_kaydi())
-        if k:
-            kutu["kart"] = [(kisi_metni(kisi, m["kuyruk"]), *yer) for kisi, *yer in k]
-            import takipci  # takipçi de bu modülü kullanır
-            takipci.yaz(f"yükleme ekranı bilgisi {time.monotonic() - bas:.0f}. saniyede hazır")
-            return
+        try:
+            m = m or canli_oku()
+            k = m and kartlar(m, oyun_kaydi())
+            if k:
+                kutu["kart"] = [(kisi_metni(kisi, m["kuyruk"]), LIG_RENK.get(kisi_lig(kisi, m["kuyruk"])[1].get("kume"), SOLUK), *yer) for kisi, *yer in k]
+                yaz(f"yükleme ekranı bilgisi {time.monotonic() - bas:.0f}. saniyede hazır")
+                return
+        except Exception as e:  # tek bir bozuk yanıt bu maçın bilgisini tümden götürmesin
+            m = None
+            bir_kez(f"yükleme ekranı bilgisi okunamadı: {type(e).__name__}: {e}")
         time.sleep(3)
+
+
+class Izleyici:
+    """Oyunun verisini okur ve şeridin içeriğini hazırlar; arka planda çalışır, çizen yer yalnız son içeriği alır."""
+    def __init__(self):
+        self.hazir, self.hiz, self.icerik, self.basladi, self.son = None, CsHizi(), None, False, time.monotonic()
+
+    def adim(self, veri):
+        """Oyun bir an yanıt vermezse son içerik kalır, KOPUK saniye sonra kalkar"""
+        if not veri:
+            if time.monotonic() - self.son > KOPUK:
+                self.icerik = None
+            return
+        self.son = time.monotonic()
+        oyun = veri.get("gameData") or {}
+        sn = oyun.get("gameTime", 0)
+        self.basladi = self.basladi or sn >= 1
+        p = benim(veri) if sn >= 1 and oyun.get("mapNumber") == 11 else None
+        if not p:
+            return
+        if self.hazir is None:
+            self.hazir = {"hedef": None, "cs": [], "olum": [], "seviye": None}  # biri okunamazsa her saniye yeniden denenmez, şerit onsuz açılır
+            for oku_ in (lambda: hazirlik(lolkoc.yukle(100), p.get("position", "")), lambda: {"seviye": seviye_durumu(p)}):
+                try:
+                    self.hazir |= oku_()
+                except Exception as e:
+                    bir_kez(f"maç öncesi bilgi hazırlanamadı: {type(e).__name__}: {e}")
+        self.icerik = self.hazir["hedef"], olculer(p, sn, self.hazir, self.hiz)
+
+    def calis(self):
+        while True:
+            try:
+                self.adim(oku())
+            except Exception as e:
+                bir_kez(f"maç verisi işlenemedi: {type(e).__name__}: {e}")
+            time.sleep(1)
 
 
 class Pencere:
     def __init__(self):
         katman.hazirla()
-        self.yukleme, self.serit = katman.Katman(.95), katman.Katman(.86)
+        self.yukleme, self.serit = katman.Katman(), katman.Katman()
         self.cizili = {}  # pencere -> üstünde çizili olan; değişmedikçe yeniden çizilmez
 
     def _bas(self, pencere, icerik, ciz):
         if self.cizili.get(pencere) != icerik or not pencere.acik:
             t, x, y = ciz()
-            pencere.ciz(t, x, y)
-            t.sil()
+            try:
+                pencere.ciz(t, x, y)
+            finally:
+                t.sil()
             self.cizili[pencere] = icerik
 
-    def goster(self, yer, ust, alt, seviye=None):
-        """seviye: seviye_yazisi(); alt satırın başında, kendi renginde"""
+    def goster(self, yer, hedef, olcu):
+        """Sol üstte küçük bir panel: üstte maçın hedefi, altında olculer()"""
         o = max(.8, yer[3] / 1080)
-        metin, renk = seviye or ("", SOLUK)
 
         def ciz():
-            olcu = katman.Tuval(1, 1, ZEMIN)
-            bas = olcu.olc(metin, "Segoe UI", 13 * o)[0] + 14 * o if metin else 0
-            en = max(olcu.olc(ust or "", YAZITIPI, 19 * o)[0], bas + olcu.olc(alt, "Segoe UI", 13 * o)[0])
-            olcu.sil()
-            t = katman.Tuval(round(en + 26 * o), round((62 if ust else 34) * o), ZEMIN)
-            if ust:
-                t.yazi(12 * o, 20 * o, ust, YAZITIPI, 19 * o, YAZI)
-            if metin:
-                t.yazi(12 * o, t.h - 18 * o, metin, "Segoe UI", 13 * o, renk)
-            t.yazi(12 * o + bas, t.h - 18 * o, alt, "Segoe UI", 13 * o, SOLUK)
-            return t, yer[0] + 12, yer[1] + 12
-        self._bas(self.serit, (yer, ust, alt, seviye), ciz)
+            c = katman.Tuval(1, 1)
+            # Sütunlar rakam değiştikçe oynamasın diye en geniş değere göre açılır
+            genis = [max(c.olc(ad, METIN, 12 * o)[0], c.olc(alt, METIN, 12 * o)[0], c.olc("00,0" if deger[0].isdigit() else deger, YAZITIPI, 25 * o)[0]) for ad, deger, alt, _ in olcu]
+            en = max(sum(genis) + 26 * o * (len(olcu) - 1), c.olc(hedef, YAZITIPI, 18 * o)[0] + 17 * o if hedef else 0)
+            c.sil()
+            ust = 36 * o if hedef else 0
+            t = katman.Tuval(round(en + 28 * o), round(ust + 70 * o))
+            t.panel(0, 0, t.w, t.h, UST, ALT_RENK, KENAR)
+            if hedef:
+                t.baklava(19 * o, 19 * o, 5 * o, ALTIN)
+                t.yazi(31 * o, 19 * o, hedef, YAZITIPI, 18 * o, YAZI)
+                t.dolgu(1, ust, t.w - 2, 1, CIZGI)
+            x = 14 * o
+            for i, ((ad, deger, alt, renk), g) in enumerate(zip(olcu, genis)):
+                if i:
+                    t.dolgu(x - 13 * o, ust + 13 * o, 1, 44 * o, CIZGI)
+                t.yazi(x, ust + 14 * o, ad, METIN, 12 * o, SOLUK)
+                t.yazi(x, ust + 34 * o, deger, YAZITIPI, 25 * o, renk)
+                t.yazi(x, ust + 55 * o, alt, METIN, 12 * o, SOLUK)
+                x += g + 26 * o
+            return t, yer[0] + round(12 * o), yer[1] + round(12 * o)
+        self._bas(self.serit, (yer, hedef, olcu), ciz)
 
     def yukleme_goster(self, yer, kart):
         """Her oyuncunun bilgisi kendi kartında, şampiyon adının üstünde; oyunun boyuna göre ölçeklenir"""
@@ -239,20 +334,38 @@ class Pencere:
 
         def ciz():
             t = katman.Tuval(en, boy)
-            h = (16 + 26 + 19 * (max(len(m) for m, *_ in kart) - 1)) * o  # kutular eşit boyda dursun
-            for metin, sira, i, n in kart:
+            h = (18 + 27 + 19 * (max(len(m) for m, *_ in kart) - 1)) * o  # kutular eşit boyda dursun
+            for metin, renk, sira, i, n in kart:
                 orta = en / 2 + (ORTA - 960 + ARA * (i - (n - 1) / 2)) * o
                 ust = boy / 2 + (ALT + SIRA_ARASI * sira - 540) * o - h
-                t.dolgu(orta - EN / 2 * o, ust, EN * o, h, ZEMIN)
-                satir = ust + (h - (26 + 19 * (len(metin) - 1)) * o) / 2
+                t.panel(orta - EN / 2 * o, ust, EN * o, h, UST, ALT_RENK, KENAR)
+                t.dolgu(orta - EN / 2 * o, ust, EN * o, max(2, 3 * o), renk)  # ligin rengi
+                satir = ust + (h - (27 + 19 * (len(metin) - 1)) * o) / 2 + o
                 for j, m in enumerate(metin):
-                    bicim = (YAZITIPI, 22 * o) if j == 0 else ("Segoe UI", max(9, 14 * o))
-                    t.yazi(orta - t.olc(m, *bicim)[0] / 2, satir + (13 if j == 0 else 16 + 19 * j) * o, m, *bicim, SOLUK if j else YAZI)
+                    bicim = (YAZITIPI, 22 * o) if j == 0 else (METIN, max(9, 14 * o))
+                    t.yazi(orta - min(t.olc(m, *bicim)[0], (EN - 12) * o) / 2, satir + (13 if j == 0 else 17 + 19 * j) * o, m, *bicim, SOLUK if j else renk, (EN - 12) * o)
             return t, x, y
-        self._bas(self.yukleme, yer, ciz)
+        self._bas(self.yukleme, (yer, kart), ciz)
+
+    def adim(self, yer, icerik, kart):
+        """Oyun öndeyken içeriği olan pencereyi gösterir, öbürünü kapatır"""
+        if yer and icerik:
+            self.goster(yer, *icerik)
+        else:
+            self.serit.gizle()
+        if yer and kart:
+            self.yukleme_goster(yer, kart)
+        else:
+            self.yukleme.gizle()
+
+
+def oyun_acik():
+    import takipci
+    return takipci.OYUN in takipci.calisanlar()
 
 
 def calistir():
+    """Oyun açık kaldıkça çalışır. Hatayla kapanırsa takipçi yeniden açar."""
     kilit = socket.socket()
     try:
         kilit.bind(("127.0.0.1", KILIT_PORT))
@@ -260,30 +373,26 @@ def calistir():
         return  # zaten açık
     if not acik() or tam_ekran():
         return
-    son, pencere, hazir, hiz, veri, okuma, kutu = time.monotonic(), Pencere(), None, CsHizi(), None, 0, {}
-    threading.Thread(target=yukleme_oku, args=(kutu,), daemon=True).start()
-    while time.monotonic() - son < 300 if hazir is None else time.monotonic() - son < 30:  # yükleme ekranı uzun sürebilir; maç bitince kapanır
-        if time.monotonic() - okuma >= 2:
-            okuma, veri = time.monotonic(), oku()
-        basladi = bool(veri) and veri["gameData"].get("gameTime", 0) >= 1
-        p = benim(veri) if basladi and veri["gameData"].get("mapNumber") == 11 and veri["activePlayer"].get("riotId") else None
-        if veri:
-            son = time.monotonic()
-        kutu["bitti"] = kutu.get("bitti") or basladi
-        if p and hazir is None:
-            pencere.yukleme.gizle()
-            hazir = {**hazirlik(lolkoc.yukle(100), p["position"]), "seviye": seviye_durumu(p)}
-        yer = oyun_yeri()
-        if yer and p:
-            pencere.goster(yer, *satirlar(p, veri["gameData"]["gameTime"], hazir, hiz), seviye_yazisi(p, hazir["seviye"]))
-        else:
-            pencere.serit.gizle()
-        if yer and kutu.get("kart") and not kutu["bitti"]:
-            pencere.yukleme_goster(yer, kutu["kart"])
-        else:
-            pencere.yukleme.gizle()
-        katman.mesajlar()
-        time.sleep(.5)
+    pencere, izle, kutu, hata, tur = None, Izleyici(), {}, 0, 0
+    for is_, ek in ((izle.calis, ()), (yukleme_oku, (kutu,))):
+        threading.Thread(target=is_, args=ek, daemon=True).start()
+    while hata < 20:
+        try:
+            pencere = pencere or Pencere()
+            if tur % 20 == 0:  # beş saniyede bir: maç bitti mi, ayar kapatıldı mı, üstümüze başka pencere çıktı mı
+                if not oyun_acik() or not acik():
+                    return
+                pencere.serit.uste()
+                pencere.yukleme.uste()
+            kutu["bitti"] = izle.basladi
+            pencere.adim(oyun_yeri(), izle.icerik, None if izle.basladi else kutu.get("kart"))
+            katman.mesajlar()
+            tur, hata = tur + 1, 0
+            time.sleep(.25)
+        except Exception as e:  # ekran kilitlenince ya da çözünürlük değişirken çizim bir süre başarısız olabilir
+            hata += 1
+            bir_kez(f"oyun üstü pencere çizilemedi: {type(e).__name__}: {e}")
+            time.sleep(1)
 
 
 if __name__ == "__main__":

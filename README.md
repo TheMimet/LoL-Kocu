@@ -51,7 +51,7 @@ On oyuncunun ligi, ustalığı, büyüleri ve temel rünü tek sayfada. Daha ön
 
 </details>
 
-İstersen bu bilgiler yükleme ekranında kartların üstünde de görünür. Oyun içindeyken köşede küçük bir şerit hedefini, CS hızını, ölüm sayını ve şampiyonunun o seviyede güçlü mü zayıf mı olduğunu gösterir.
+İstersen bu bilgiler yükleme ekranında kartların üstünde de görünür. Oyun içindeyken köşede küçük bir panel hedefini, CS hızını, ölüm sayını ve şampiyonunun o seviyede güçlü mü zayıf mı olduğunu gösterir. CS ve ölüm sayının yanında, kendi maçlarının aynı dakikasındaki ortalaman yazar.
 
 ### Maçtan sonra: bu maçın dersi
 

@@ -19,6 +19,7 @@ import uygulama
 ISTEMCI, OYUN = "leagueclientux.exe", "league of legends.exe"
 KILIT_PORT = 47654
 DENEME = (60, 180, 420)  # maç bitiminden kaç saniye sonra yeni maça bakılacağı
+SERIT_DENEME = 5  # oyun içi pencere bir maçta en çok kaç kez açılır; sürekli kapanan pencere bilgisayarı yormasın
 
 
 class Surec(ctypes.Structure):
@@ -47,15 +48,18 @@ class Takip:
     """Program listesindeki değişimleri 'ac' ve 'indir' işlerine çevirir."""
     def __init__(self):
         self.istemci = self.oyun = False
-        self.bekleyen = []
+        self.bekleyen, self.serit = [], 0  # serit: bu maçta oyun içi pencere daha kaç kez açılabilir
 
     def adim(self, adlar, simdi):
         isler = []
         istemci, oyun = ISTEMCI in adlar, OYUN in adlar
         if istemci and not self.istemci:
             isler.append("ac")
-        if oyun and not self.oyun:
-            isler.append("serit")
+        if oyun:
+            if not self.oyun:
+                self.serit = SERIT_DENEME
+            if self.serit:
+                isler.append("serit")
         if self.oyun and not oyun:
             self.bekleyen = [simdi + s for s in DENEME]
         self.istemci, self.oyun = istemci, oyun
@@ -74,7 +78,7 @@ def yaz(mesaj):
 def ac(betik, *ek):
     """Kurulu programda tek exe vardır, geliştirirken betikler doğrudan çalışır."""
     komut = [sys.executable, *([betik[:-3]] if betik != "uygulama.py" else [])] if lolkoc.PAKET else [sys.executable, str(lolkoc.KOD / betik)]
-    subprocess.Popen([*komut, *ek], cwd=lolkoc.KOK)
+    return subprocess.Popen([*komut, *ek], cwd=lolkoc.KOK)
 
 
 def program_acik():
@@ -91,7 +95,7 @@ def calistir():
         return  # takipçi zaten çalışıyor
     yaz(f"takipçi başladı ({guncelleme.SURUM})")
     guncelleme.baslat()
-    takip = Takip()
+    takip, pencere, tam = Takip(), None, False
     takip.istemci = "--devam" in sys.argv  # yeniden başlarken kullanıcının kapattığı pencereyi açma
     while True:
         if uygulama.kod_ani() != uygulama.SURUM and not takip.bekleyen:  # program güncellendi: yeni kodla yeniden başla
@@ -110,17 +114,23 @@ def calistir():
                 if i == "ac" and not program_acik():
                     ac("uygulama.py", "--once")
                     yaz("LoL açıldı, program başlatıldı")
-                elif i == "serit" and serit.acik():
-                    ac("serit.py")
-                    yaz("maç başladı, " + ("oyun Tam Ekran'da olduğu için şerit açılmadı" if serit.tam_ekran() else "şerit açıldı"))
+                elif i == "serit" and serit.acik() and not (pencere and pencere.poll() is None):  # kapandıysa ya da maç sırasında açıldıysa da
+                    if serit.tam_ekran():
+                        if not tam:
+                            yaz("oyun Tam Ekran'da olduğu için oyun üstü pencere açılmadı")
+                        tam = True
+                        continue
+                    yaz("oyun üstü pencere açıldı" if takip.serit == SERIT_DENEME else "oyun üstü pencere kapanmıştı, yeniden açıldı")
+                    pencere, tam = ac("serit.py"), False
+                    takip.serit -= 1
                 elif i == "indir":
                     istemci.hesap_esle()  # maç hangi hesapla oynandıysa onunki indirilir
                     yeni = lolkoc.api_topla(10)
                     yaz(f"maç sonrası: {yeni} yeni maç")
                     if yeni:
                         takip.bekleyen = []
-            except (lolkoc.Hata, OSError) as e:
-                yaz(f"olmadı: {e}")
+            except Exception as e:  # tek bir iş bozulunca takipçi kapanmasın: sonraki maçta şerit de açılmazdı
+                yaz(f"olmadı: {type(e).__name__}: {e}")
         time.sleep(4)
 
 
