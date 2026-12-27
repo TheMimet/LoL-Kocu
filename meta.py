@@ -35,6 +35,7 @@ EN_AZ_ADIM = 15  # eşya yolunun bir adımı için maç
 EN_AZ_TARAF = 20  # büyü ve fiziksel ağırlıklı rakiplerin her birine karşı maç
 TOTEM = {3340, 3363, 3364, 2055}
 EN_AZ_YAMA = 1500  # yeni yamaya bu kadar maç birikince geçilir
+EN_AZ_SEVIYE = 40  # bir seviye dilimini gören maç
 CIZELGE_PAYI = 1 / 3  # her maçın çizelgesi ayrı bir istek; yetenek ve alış sırası için bu kadarı yeter
 DONUSEN = {3042: 3004, 3040: 3003, 3121: 3119}  # maçta kendiliğinden dönüşen eşya -> satın alınan hali
 KIRILIM = threading.Lock()
@@ -86,9 +87,31 @@ def ayikla(mac):
             "yasak": sorted({y["championId"] for t in b["teams"] for y in t["bans"]} - {-1})}
 
 
-def cizelge_ozeti(cizelge):
+def seviye_dilimi(xp):
+    """0: 1-5. seviye, 1: 6-10, 2: 11-15, 3: 16 ve üstü (ultinin geliştiği seviyeler)"""
+    return min(3, (max(1, lolkoc.seviye(xp)) - 1) // 5)
+
+
+def seviye_farklari(kareler, k):
+    """Kişi başına, her seviye diliminde [dakika, rol rakibinden ne kadar fazla altın kazandığı]. k: ayikla()'daki on kişi.
+    Son kare maçın bitişidir, tam dakika sürmediği için sayılmaz."""
+    sonuc = []
+    for no, kisi in enumerate(k):
+        ben, rakip = str(no + 1), str(1 + next(i for i, x in enumerate(k) if x[1] == kisi[1] and i != no))
+        dilim = [[0, 0] for _ in range(4)]
+        fark = [kare[ben]["totalGold"] - kare[rakip]["totalGold"] for kare in kareler[:-1]]
+        for i in range(1, len(fark) - 1):
+            d = dilim[seviye_dilimi(kareler[i][ben]["xp"])]
+            d[0] += 1
+            d[1] += fark[i + 1] - fark[i]
+        sonuc.append(dilim)
+    return sonuc
+
+
+def cizelge_ozeti(cizelge, kisiler):
     """z: kişi başına [yetenek sırası, [ilk alışveriş], [sonra alınanlar, ilk alınışına göre], [fiziksel, büyü, gerçek hasar]]
-    f: mavi takımın dakika başındaki altın farkı"""
+    f: mavi takımın dakika başındaki altın farkı, s: seviye_farklari()
+    kisiler: ayikla()'daki on kişi"""
     kareler = cizelge["info"]["frames"]
     sira = lolkoc.siralar([e for kare in kareler for e in kare["events"]])
     sonuc = []
@@ -97,7 +120,8 @@ def cizelge_ozeti(cizelge):
         sonuc.append([sira["yetenek"].get(k, ""), sorted(e for dk, e in alinan if dk < 1.5), list(dict.fromkeys(e for dk, e in alinan if dk >= 1.5)),
                       [hasar[f"{tur}DamageDoneToChampions"] for tur in ("physical", "magic", "true")]])
     altin = lambda kare, takim: sum(kare["participantFrames"][str(k)]["totalGold"] for k in takim)
-    return {"z": sonuc, "f": [altin(k, range(1, 6)) - altin(k, range(6, 11)) for k in kareler]}
+    return {"z": sonuc, "f": [altin(k, range(1, 6)) - altin(k, range(6, 11)) for k in kareler],
+            "s": seviye_farklari([kare["participantFrames"] for kare in kareler], kisiler)}
 
 
 def topla(dakika):
@@ -129,7 +153,7 @@ def topla(dakika):
                 m = m and ayikla(m)
                 if m:
                     if random.random() < CIZELGE_PAYI and (c := al(f"/lol/match/v5/matches/{no}/timeline", kita)):
-                        m |= cizelge_ozeti(c)
+                        m |= cizelge_ozeti(c, m["k"])
                     with KIRILIM, HAM.open("a", encoding="utf-8") as f:
                         f.write(json.dumps(m, separators=(",", ":")) + "\n")
 
@@ -226,6 +250,34 @@ def ozetle(maclar, no, turler=None):
         if n >= EN_AZ_ESLESME and ad in roller[rol]:
             roller[rol][ad]["rakip"][rakip] = [n, g]
     return roller
+
+
+def oran_hata(L):
+    """[[dakika, fark]] -> dakika başına fark ve standart hatası; birim maçtır"""
+    dakika = sum(d for d, _ in L)
+    oran = sum(f for _, f in L) / dakika
+    return oran, sum((f - oran * d) ** 2 for d, f in L) ** .5 / dakika
+
+
+def seviye_gucu(maclar, no):
+    """{rol: {şampiyon: her seviye dilimi için [maç, dakikada rol rakibinden fazla altın, %95 payı] ya da None}}.
+    Değerler rolün o dilimdeki ortalamasına göredir: geride kalan daha geç seviye atladığı için ortalama sıfır değildir."""
+    kayit = defaultdict(list)
+    for m in maclar:
+        for k, s in zip(m["k"], m.get("s", ())):
+            for i, d in enumerate(s):
+                if d[0] >= 2:
+                    kayit[k[1], no.get(str(k[0])), i].append(d)
+    rolde = defaultdict(list)
+    for (rol, _, i), L in kayit.items():
+        rolde[rol, i] += L
+    orta = {k: oran_hata(L)[0] for k, L in rolde.items()}
+    sonuc = {}
+    for (rol, ad, i), L in kayit.items():
+        if ad and len(L) >= EN_AZ_SEVIYE:
+            oran, hata = oran_hata(L)
+            sonuc.setdefault(rol, {}).setdefault(ad, [None] * 4)[i] = [len(L), round(oran - orta[rol, i], 1), round(1.96 * hata, 1)]
+    return sonuc
 
 
 def sans_katsayilari(maclar):
@@ -345,7 +397,7 @@ def ozet():
     oyun = oneri.oyun_verisi(yenile=True)
     turler = esya_turleri(oneri._al(f"/cdn/{oyun['yama']}/data/tr_TR/item.json")["data"])
     hasar = hasarlar(secili, oyun["no"])
-    veri = {"yama": yama, "mac": len(secili), "tarih": time.strftime("%Y-%m-%d"), "roller": ozetle(secili, oyun["no"], turler), **yasaklar(secili, oyun["no"]), "sans": sans_katsayilari(secili) or eski.get("sans"), "ikili": ikililer(secili, oyun["no"]), "hasar": hasar, "tercih": tercihler(secili, oyun["no"], turler, hasar)}
+    veri = {"yama": yama, "mac": len(secili), "tarih": time.strftime("%Y-%m-%d"), "roller": ozetle(secili, oyun["no"], turler), **yasaklar(secili, oyun["no"]), "sans": sans_katsayilari(secili) or eski.get("sans"), "ikili": ikililer(secili, oyun["no"]), "hasar": hasar, "tercih": tercihler(secili, oyun["no"], turler, hasar), "seviye": seviye_gucu(secili, oyun["no"])}
     OZET.write_text(json.dumps(veri, separators=(",", ":")), encoding="utf-8")
     print("Özet yazıldı:", yama, len(secili), "maç,", OZET.stat().st_size, "bayt")
 

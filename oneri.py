@@ -134,6 +134,24 @@ def tercih(rol, ad, istat, veri):
     return k and {"mac": k[:2], "esya": [[[e, veri["esya"][str(e)]], f / k[0], b / k[1]] for e, f, b in k[2] if str(e) in veri["esya"]]}
 
 
+# Elle yazılmış etiketin seviye dilimlerindeki karşılığı (1-5, 6-10, 11-15, 16+). 1.097 lig maçında sınandı: "erken" olanlar ilk iki
+# dilimde öne geçiyor ama sonra geri düşmüyor; "gec" olanlar ilk dilimde geride, 11. seviyeden sonra önde
+SEVIYE_NOTU = {"erken": [1, 1, None, None], "gec": [-1, None, 1, 1]}
+DAR_PAY = 30  # belirgin farkı olmayan dilime, payı en çok bu kadar altınsa başa baş denir; genişse belirsizdir
+
+
+def seviye_gucu(rol, ad, istat):
+    """Şampiyonun dört seviye dilimindeki durumu: 1 avantajlı, -1 dezavantajlı, 0 başa baş, None belirsiz.
+    Ölçüm hiçbir dilimde sonuç vermiyorsa elle yazılmış nottan; o da yoksa None"""
+    olcum = ((istat.get("seviye") or {}).get(rol) or {}).get(ad) or [None] * 4
+    durum = [None if not x else (x[1] > 0) - (x[1] < 0) if abs(x[1]) > x[2] else 0 if x[2] <= DAR_PAY else None for x in olcum]
+    if any(d is not None for d in durum):
+        return {"not": False, "durum": durum, "olcum": olcum}
+    etiketler = RAKIP[rol].get(ad, ("",))[0].split()
+    durum = next((SEVIYE_NOTU[e] for e in etiketler if e in SEVIYE_NOTU), None)
+    return durum and {"not": True, "durum": durum, "olcum": [None] * 4}
+
+
 def ikilileri(rol, istat, veri):
     """Roldeki şampiyonların ölçülmüş takım arkadaşları: (şampiyon, arkadaşın rolü, arkadaş, maç, galibiyet)"""
     for r1, a1, r2, a2, n, g in istat.get("ikili", []):
@@ -289,7 +307,7 @@ def oner(rol, rakip, maclar, veri, kapali=(), ben="", rakipler=(), takim=()):
         # Ölçülen sayfalar önde; elle yazılanlardan yalnızca bu şampiyona özel olanlar kalır
         sayfalar = olculen_sayfa + (sayfalar if ad in HAVUZ[rol] or not olculen_sayfa else [])
         return puan, {
-            "ad": veri["sampiyon"][ad][0], "anahtar": ad, "ustun": iyi_esles, "ust": [m["n"], m["g"]], "iyi": iyi, "kotu": kotu, "plan": b["plan"], "sayfalar": sayfalar, "donanim": donanim(m, veri), "oynanis": oynanis(m, veri), "tercih": tercih(rol, ad, istat, veri),
+            "ad": veri["sampiyon"][ad][0], "anahtar": ad, "ustun": iyi_esles, "ust": [m["n"], m["g"]], "iyi": iyi, "kotu": kotu, "plan": b["plan"], "sayfalar": sayfalar, "donanim": donanim(m, veri), "oynanis": oynanis(m, veri), "tercih": tercih(rol, ad, istat, veri), "seviye": seviye_gucu(rol, ad, istat),
             "mac": len(benim), "galibiyet": sum(r["ben"]["kazandi"] for r in benim),
             "karsiMac": len(karsi), "karsiGalibiyet": kk}
 
@@ -302,7 +320,7 @@ def oner(rol, rakip, maclar, veri, kapali=(), ben="", rakipler=(), takim=()):
     return {"yama": veri["yama"], "rakip": veri["sampiyon"][rakip][0] if rakip else None, "bilinen": bool(kayit),
             "etiketler": [ETIKET[e] for e in etiketler], "uyari": uyari,
             "ipuclari": [m for e, m in IPUCU[rol].items() if e in etiketler],
-            "takimda": len(rakipler), "rakipTuru": rakip_turu(rakipler, istat), "denge": {"rakip": hasar_dengesi(rakipler, istat), "takim": hasar_dengesi({*takim, ben}, istat)}, "istat": {k: istat[k] for k in ("yama", "mac", "tarih")},
+            "rakipSeviye": seviye_gucu(rol, rakip, istat) if rakip else None, "takimda": len(rakipler), "rakipTuru": rakip_turu(rakipler, istat), "denge": {"rakip": hasar_dengesi(rakipler, istat), "takim": hasar_dengesi({*takim, ben}, istat)}, "istat": {k: istat[k] for k in ("yama", "mac", "tarih")},
             "secenekler": [k for i, k in enumerate(sirali) if i < 12 or k["ustun"] or k["mac"] > 1]}
 
 
