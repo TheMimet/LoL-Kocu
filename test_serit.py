@@ -60,6 +60,24 @@ class SeritTesti(unittest.TestCase):
         bos = {"hedef": None, "cs": [], "olum": []}
         self.assertEqual(olc(oyuncu(30, 1, "UTILITY"), 1200, bos), [("Ölüm", "1", "", serit.YAZI)])
 
+    def test_oldurmelere_katilim(self):
+        def olc(o, a, takim, sn=1200, h={**HAZIR, "kp": [.5] * 31, "csAd": "galibiyette"}):
+            p = oyuncu(130)
+            p["scores"] |= {"kills": o, "assists": a}
+            return serit.olculer(p, sn, h, serit.CsHizi(), takim)
+        self.assertEqual([x[2] for x in olc(1, 1, 4)], ["galibiyette 6,8", "galibiyette 2,0"])  # takım henüz az öldürdü
+        self.assertEqual(olc(1, 2, 10)[2], ("Katılım", "%30", "galibiyette %50", serit.KOTU))
+        self.assertEqual([olc(2, a, 10)[2][3] for a in (3, 4)], [serit.YAZI, serit.IYI])
+        self.assertEqual(olc(1, 2, 10, 2400)[2], ("Katılım", "%30", "", serit.YAZI))
+
+    def test_izleyici_takimin_oldurmesini_sayar(self):
+        k = lambda ad, takim, o: {**oyuncu(60), "riotId": ad, "team": takim, "scores": {"creepScore": 60, "deaths": 0, "kills": o, "assists": 1}}
+        v = {**veri(None), "allPlayers": [k("Ben#TR1", "ORDER", 1), k("a", "ORDER", 7), k("b", "CHAOS", 20)]}
+        i = serit.Izleyici()
+        with mock.patch.object(serit, "hazirlik", return_value={**HAZIR, "kp": [.5] * 31}), mock.patch.object(serit, "seviye_durumu", return_value=None), mock.patch.object(serit.lolkoc, "yukle", return_value=[]):
+            i.adim(v)
+        self.assertEqual(i.icerik[1][2][:2], ("Katılım", "%25"))
+
     def test_ara_deger(self):
         self.assertAlmostEqual(serit.ara_deger([0, 2, 6], 1.5), 4)
         self.assertIsNone(serit.ara_deger([0, 2, 6], 2))
@@ -129,10 +147,15 @@ class SeritTesti(unittest.TestCase):
 
     def test_hazirlik_dakika_dakika(self):
         def mac(dk, olumler, kazandi):
-            return {"ben": {"rol": "JUNGLE", "pid": 3, "kazandi": kazandi}, "olumler": [{"dk": x} for x in olumler], "mac": {"kareler": [{"3": [0, 0, 7 * i]} for i in range(dk + 2)]}}
+            kesim = [{"type": "CHAMPION_KILL", "timestamp": t * 60000, "killerId": k, "assistingParticipantIds": y} for t, k, y in ((2, 1, [3]), (4, 3, []), (6, 1, []), (8, 2, []), (9, 6, [3]))]
+            return {"ben": {"rol": "JUNGLE", "pid": 3, "takim": 100, "kazandi": kazandi}, "olumler": [{"dk": x} for x in olumler],
+                    "mac": {"oyuncular": [{"pid": p, "takim": 100 if p < 6 else 200} for p in range(1, 11)], "olaylar": kesim, "kareler": [{"3": [0, 0, (7 if kazandi else 9) * i]} for i in range(dk + 2)]}}
         with mock.patch.object(serit.uygulama, "hedef", return_value={"kod": "bedel"}):
             h = serit.hazirlik([mac(20, [4.5, 12], True)] * 5 + [mac(30, [1, 2, 3], False)] * 5, "JUNGLE")
-            self.assertEqual((h["hedef"], h["cs"][10], len(h["cs"])), ("Ejder ve Baron'dan önce ölme", 70, 31))
+            self.assertEqual((h["hedef"], h["cs"][10], len(h["cs"])), ("Ejder ve Baron'dan önce ölme", 70, 21))  # yalnız kazanılan maçlar
+            self.assertEqual((h["csAd"], h["kp"][1], h["kp"][5], h["kp"][10]), ("galibiyette", 0, 1, .5))
+            az = serit.hazirlik([mac(20, [], True)] * 2 + [mac(30, [], False)] * 5, "JUNGLE")  # az galibiyet: CS bütün maçlardan
+            self.assertEqual((az["csAd"], len(az["cs"]), az["olum"], az["kp"]), ("ortalaman", 31, [], []))
             self.assertEqual((h["olum"][4], h["olum"][5], h["olum"][12], len(h["olum"])), (0, 1, 2, 21))  # yalnız kazanılan maçlar
             self.assertEqual(serit.hazirlik([mac(20, [], True)] * 4, "JUNGLE")["cs"], [])  # az maçta ortalama yazılmaz
             self.assertEqual(serit.hazirlik([{**mac(20, [], True), "olumler": None}] * 5, "JUNGLE")["cs"], [])  # çizelgesiz kayıt

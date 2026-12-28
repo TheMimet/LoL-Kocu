@@ -60,6 +60,55 @@ class Analiz(unittest.TestCase):
         self.assertTrue(lolkoc.incele(mac, mac["oyuncular"][5])["olumler"][0]["derin"])
 
 
+class Dovus(unittest.TestCase):
+    def anlar(self, *olay, cs=0, yer=(1500, 12000), ben=0):
+        mac = mac_kur(sorted(olay, key=lambda e: e["timestamp"]))
+        mac["yerler"] = [{str(p): [*(yer if p == ben + 1 else (7000, 7000)), 0] for p in range(1, 11)} for _ in mac["kareler"]]
+        for dk, k in enumerate(mac["kareler"]):
+            k[str(ben + 1)][1:] = [lolkoc.SEVIYE[10], cs * dk]
+        r = lolkoc.incele(mac, mac["oyuncular"][ben])
+        return r["dovus"], r["hata"].get("kacan")
+
+    def test_minyondayken_kacan_savas(self):
+        kayip = [kesim(1210 + i, k, 6, xy=(7000, 7000)) for i, k in enumerate((2, 3, 4))]
+        (x,), hata = self.anlar(*kayip, cs=9)
+        self.assertEqual((x["durum"], x["yer"], x["cs"], x["alinan"], x["olen"], hata), ("minyon", "üst koridor", 9, 0, 3, "1 kez (20:10)"))
+        self.assertEqual([(L[0]["durum"], h) for L, h in (self.anlar(*kayip, cs=2), self.anlar(*kayip, cs=9, yer=(7500, 7500)))], [("uzak", None), ("yakin", None)])
+        (x,), hata = self.anlar(*(kesim(1210 + i, k, 2, xy=(7000, 7000)) for i, k in enumerate((6, 7, 8))), cs=9)  # takımı onsuz kazandı
+        self.assertEqual((x["durum"], hata), ("minyon", None))
+        self.assertEqual(self.anlar(kesim(1175, 1, 6), *kayip, cs=9)[0][0]["durum"], "olu")
+
+    def test_pes_pese_olumler_tek_savas(self):
+        agir = [kesim(sn, k, 6, xy=(7000, 7000)) for sn, k in ((1210, 2), (1237, 3), (1246, 4))]
+        L, hata = self.anlar(*agir, cs=9)
+        self.assertEqual(([(x["zaman"], x["olen"]) for x in L], hata), ([("20:10", 3)], "1 kez (20:10)"))
+        self.assertEqual(self.anlar(kesim(1210, 2, 6, xy=(7000, 7000)), *agir[2:], cs=9)[0], [])  # arada 36 saniye
+        self.assertEqual(self.anlar(*agir, cs=9, yer=(1000, 1000))[0][0]["durum"], "uzak")  # üssündeyken CS toplanmaz
+
+    def test_katilinan_savas(self):
+        ucu = lambda *k: [kesim(1210 + 2 * i, *x, xy=(7000, 7000)) for i, x in enumerate(k)]
+        self.assertEqual([self.anlar(*ucu(*k))[0][0]["durum"] for k in (((1, 6), (2, 6), (7, 3)), ((2, 6), (1, 6), (7, 3)))], ["ilk", "oldu"])
+        x = self.anlar(*ucu((6, 2, [1]), (7, 1), (2, 8)))[0][0]
+        self.assertEqual((x["durum"], x["pay"], x["hasar"]), ("girdi", 2, None))
+        vuran = [{**e, "victimDamageReceived": [{"participantId": 1}]} for e in ucu((6, 2), (7, 2), (2, 8))]
+        self.assertEqual(self.anlar(*vuran)[0][0]["durum"], "girdi")  # vurdu ama öldürmelerde payı yok
+
+    def test_konumsuz_eski_kayit(self):
+        mac = mac_kur([kesim(1210 + i, k, 6) for i, k in enumerate((2, 3, 4))])
+        self.assertEqual([x["durum"] for x in lolkoc.incele(mac, mac["oyuncular"][0])["dovus"]], ["belirsiz"])
+
+
+class Hedef(unittest.TestCase):
+    def test_son_maclardan_ve_rolden(self):
+        def cift(rol, *hata, kazandi=False):
+            return {"ben": {"rol": rol, "kazandi": kazandi}, "hata": dict.fromkeys(hata, "")}, {"ben": {"rol": rol, "kazandi": not kazandi}, "hata": {}}
+        yeni, eski = [cift("JUNGLE", "kacan")] * 30, [cift("JUNGLE", "olum")] * 60
+        o, L, yalniz = lolkoc.hedef_sec(yeni + eski, "JUNGLE")
+        self.assertEqual((o[0], len(L), yalniz), ("kacan", 30, True))  # eski hata sayılmaz
+        self.assertEqual(lolkoc.hedef_sec([cift("TOP", "cs")] * 7 + yeni, "TOP")[1:][1], False)
+        self.assertIsNone(lolkoc.hedef_sec([], "TOP")[0])
+
+
 class Eksik(unittest.TestCase):
     def test_canlanma(self):
         self.assertEqual((lolkoc.canlanma(1, 5), lolkoc.canlanma(18, 14), lolkoc.canlanma(18, 60)), (10, 52.5, 78.75))

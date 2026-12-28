@@ -431,24 +431,24 @@ def eksikler(mac, kesim, e, takim):
 DOVUS_YAKIN, DOVUS_UZAK = 2500, 5000  # iki ölüm yakınsa aynı dövüştür; bu ikisi arasındaysa ortak oyuncu aranır, daha uzaksa değildir
 
 
-def ayni_dovus(a, b):
-    """İki ölüm aynı dövüşten mi? Arada en çok 15 saniye olmalı; biraz uzaktaki ölümlerde ikisinde de yer alan bir oyuncu aranır,
+def ayni_dovus(a, b, sure=15):
+    """İki ölüm aynı dövüşten mi? Arada en çok sure saniye olmalı; biraz uzaktaki ölümlerde ikisinde de yer alan bir oyuncu aranır,
     yoksa yan yana süren iki ayrı dövüş birleşirdi."""
-    if abs(a["timestamp"] - b["timestamp"]) > 15000:
+    if abs(a["timestamp"] - b["timestamp"]) > sure * 1000:
         return False
     uzak = uzaklik(a["position"], b["position"])
     kisi = lambda e: {e["victimId"], e["killerId"], *e.get("assistingParticipantIds", [])} - {0}
     return uzak <= DOVUS_YAKIN or uzak <= DOVUS_UZAK and bool(kisi(a) & kisi(b))
 
 
-def takim_dovusleri(mac):
+def takim_dovusleri(mac, sure=15):
     """Koridor evresinden sonra en az üç kişinin öldüğü dövüşler: [dövüşteki ölüm olayları], oluş sırasıyla.
     Birbirine ayni_dovus ile bağlanan ölümler aynı dövüştür; bir ölüm iki grubu bağlıyorsa gruplar birleşir. İlk ölümü bir üste olanlar girmez:
     üssünü savunan takım zaten kaybetmektedir, orada önce ölmek yenilginin nedeni sayılamaz."""
     grup = []
     for e in mac["olaylar"]:
         if e["type"] == "CHAMPION_KILL":
-            bagli = [g for g in grup if any(ayni_dovus(e, k) for k in g)]
+            bagli = [g for g in grup if any(ayni_dovus(e, k, sure) for k in g)]
             grup = [g for g in grup if g not in bagli] + [sorted([k for g in bagli for k in g] + [e], key=lambda k: k["timestamp"])]
     return [g for g in sorted(grup, key=lambda g: g[0]["timestamp"]) if len(g) >= 3 and g[0]["timestamp"] >= 14 * 60000
             and bolge(g[0]["position"]["x"], g[0]["position"]["y"]) not in ("kendi üssün", "rakip üs")]
@@ -458,6 +458,46 @@ def skor(dovus, takim):
     """Dövüşte (rakipten ölen, takımdan ölen). takim: takımın oyuncu numaraları"""
     olen = sum(e["victimId"] in takim for e in dovus)
     return len(dovus) - olen, olen
+
+
+SAVAS_ARA = 30  # maç dökümünde iki ölümün arası: takım peş peşe eriyorsa tek savaştır, geç kalan ancak böyle görünür
+KACAN_UZAK, KACAN_CS = 4000, 6  # dövüşe bundan uzakta olan orada değildir; o dakikada en az bir dalga ya da kamp kadar CS alan toplamaktadır
+
+
+def dovus_anlari(mac, ben):
+    """Takım dövüşlerinde oyuncunun ne yaptığı, oluş sırasıyla. durum: ilk (herkesten önce öldü), oldu, girdi (payı var, sağ çıktı),
+    yakin (oradaydı, ölümlerde payı yok), minyon (uzakta minyon ya da kamp topluyordu), uzak, olu (dövüş başlarken ölüydü), belirsiz (eski kayıtta konum yok).
+    Konum dakikada bir yazılır: iki kayıt arasındaki yer orantıyla bulunur. pay: katkı verdiği öldürme, hasar: ölmeden önce verdiği."""
+    pid, biz, sonuc = ben["pid"], {p["pid"] for p in mac["oyuncular"] if p["takim"] == ben["takim"]}, []
+    yerler, kareler, olum = mac.get("yerler") or [], mac["kareler"], [e for e in mac["olaylar"] if e["type"] == "CHAMPION_KILL" and e["victimId"] == pid]
+    for g in takim_dovusleri(mac, SAVAS_ARA):
+        t, yer, i = g[0]["timestamp"], g[0]["position"], int(g[0]["timestamp"] // 60000)
+        alinan, olen = skor(g, biz)
+        benim = next((e for e in g if e["victimId"] == pid), None)
+        x = {"ms": t, "zaman": saat(t), "bolge": bolge(*cevir(yer["x"], yer["y"], ben["takim"])), "alinan": alinan, "olen": olen, "yer": None, "cs": None, "dk": i,
+             "pay": sum(e["victimId"] not in biz and pid in (e["killerId"], *e.get("assistingParticipantIds", [])) for e in g),
+             "hasar": _hasar(benim.get("victimDamageDealt", []))[0] if benim else None}
+        vurdu = any(h["participantId"] == pid for e in g for h in e.get("victimDamageReceived", []))
+        if benim:
+            x["durum"] = "ilk" if benim is g[0] else "oldu"
+        elif x["pay"] or vurdu:
+            x["durum"] = "girdi"
+        elif any(olu_mu(mac, k, t) for k in olum):
+            x["durum"] = "olu"
+        elif i + 1 >= min(len(yerler), len(kareler)) or not all(str(pid) in yerler[j] for j in (i, i + 1)):
+            x["durum"] = "belirsiz"
+        else:
+            a, b = yerler[i][str(pid)], yerler[i + 1][str(pid)]
+            ben_yer = {k: a[j] + (b[j] - a[j]) * (t / 60000 - i) for j, k in enumerate("xy")}
+            x["yer"], x["cs"] = bolge(*cevir(ben_yer["x"], ben_yer["y"], ben["takim"])), kareler[i + 1][str(pid)][2] - kareler[i][str(pid)][2]
+            x["durum"] = "yakin" if uzaklik(ben_yer, yer) <= KACAN_UZAK else "minyon" if x["cs"] >= KACAN_CS and x["yer"] != "kendi üssün" else "uzak"
+        sonuc.append(x)
+    return sonuc
+
+
+def kacanlar(anlar):
+    """Minyon ya da kamp toplarken kaçırılan ve takımın kaybettiği dövüşler. anlar: dovus_anlari()"""
+    return [x for x in anlar if x["durum"] == "minyon" and x["olen"] > x["alinan"]]
 
 
 def olumler(mac, ben):
@@ -579,7 +619,7 @@ def inceleme(mac, ben, olum, adet=6, isim=str):
         elif o["tur"] == "yalnız yakalanma":
             baslik = f"Tek başına {o['dusman']} kişiye yakalandın"
         elif ilk:
-            tur, baslik = "mekanik", "Takım savaşında ilk ölen sendin"
+            tur, baslik = "mekanik", "Takım savaşında takımından ilk ölen sendin"
             onem += .5
         elif o["tur"] == "takım savaşı":
             baslik = "Takım savaşında öldün"
@@ -739,9 +779,12 @@ def incele(mac, ben):
     if rakip and ben["altin"] < rakip["altin"] * 0.9:
         hata["altin"] = f"rakip {rakip['sampiyon']} {rakip['altin'] - ben['altin']} altın önde bitirdi"
     r = {"id": mac["id"], "tarih": mac["tarih"], "ben": ben, "rakip": rakip, "dk": dk, "cs": cs,
-         "gorus": gorus, "kp": kp, "hata": hata, "olumler": None, "mac": mac}
+         "gorus": gorus, "kp": kp, "hata": hata, "olumler": None, "dovus": [], "mac": mac}
     if mac["kaynak"] == "api":
         r["olumler"] = o = olumler(mac, ben)
+        r["dovus"] = dovus_anlari(mac, ben)
+        if kacan := kacanlar(r["dovus"]):
+            hata["kacan"] = f"{len(kacan)} kez ({', '.join(x['zaman'] for x in kacan)})"
         if rakip and len(mac["kareler"]) > 15:
             a, b = (mac["kareler"][15][str(p["pid"])] for p in (ben, rakip))
             r["fark15"] = [x - y for x, y in zip(a, b)]
@@ -816,6 +859,7 @@ COZUM = {
     "bedel": ("Ölümlerin hedef kaybettiriyor", "Ejder/Baron çıkmadan 60 sn önce riskli dövüşü bırak, üsse dönüp totemle hedefe erken git."),
     "eksik": ("Takımın eksikken dövüşüyorsun", "Arkadaşın ölünce önce geri çekil: o dönene kadar yalnız kendi tarafındaki dalgayı al, hedefi ya da dövüşü bekletebiliyorsan beklet."),
     "acilis": ("Dövüşte herkesten önce ölüyorsun", "Dövüşe ilk giren sen olma: rakibin ana yetenekleri harcanana kadar menzilin dışında bekle. Dövüşü başlatmak senin işinse, girmeden önce takımının hemen arkanda olduğuna bak."),
+    "kacan": ("CS toplarken savaşı kaçırıyorsun", "20. dakikadan sonra takımından uzakta tek dalga ya da kamp al, sonra haritaya bak: takımın toplanıyorsa ikincisini bırakıp ona yürü."),
     "erken": ("Erken oyunda geri düşüyorsun", "Kötü eşleşmede takas değil CS ve deneyim öncelikli; dalgayı kulene yakın dondur, dönüşü dalga rakip kuleye çarpınca yap."),
     "cs": ("CS'in düşük", "Her gün 10 dk alıştırma aracında son vuruş; maçta dövüş sonrası ilk iş en yakın dalga ya da kamp."),
     "gorus": ("Görüş katkın düşük", "Totem hakkın dolu beklemesin; her üs dönüşünde bir totem, 9. seviyeden sonra uygunsa uzak görüş/süpürücü."),
@@ -826,7 +870,7 @@ COZUM = {
 }
 
 
-CIZELGE = {"1v1", "yakalanma", "gank", "bedel", "acilis", "eksik", "erken"}  # yalnızca API kaydında ölçülebilen hatalar
+CIZELGE = {"1v1", "yakalanma", "gank", "bedel", "acilis", "eksik", "kacan", "erken"}  # yalnızca API kaydında ölçülebilen hatalar
 
 
 def ciftler(sonuc):
@@ -885,6 +929,18 @@ def oncelikler(r):
     e = etkiler(r)
     return [(k, sen[k], rakip[k], *e[k][1:]) for k in sorted(e, key=lambda k: -sen[k] * e[k][0])
             if sen[k] >= 2 and e[k][0] >= 0.1]
+
+
+HEDEF_MAC, HEDEF_ROL = 30, 8  # maçın hedefi son kaç maçtan çıkar; bu rolde en az kaç maç varsa yalnız o role bakılır
+
+
+def hedef_sec(cift, rol):
+    """Oyuncunun bu roldeki (az maç varsa bütün rollerdeki) son maçlarında maça en çok mal olan hatası:
+    (oncelikler() satırı ya da None, bakılan çiftler, yalnız bu rol mü). cift: ciftler(), yeniden eskiye"""
+    rolde = [c for c in cift if c[0]["ben"]["rol"] == rol]
+    yalniz = len(rolde) >= HEDEF_ROL
+    L = (rolde if yalniz else cift)[:HEDEF_MAC]
+    return next(iter(oncelikler(L)), None), L, yalniz
 
 
 def gelisim(r, kod, son=10):

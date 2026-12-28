@@ -57,6 +57,13 @@ class Ders(unittest.TestCase):
         self.assertEqual(baslik(1, 2, 7)[0]["kanit"], "16:40: takımından 2, rakipten 1 kişi öldü.")
         self.assertEqual(baslik(1, 6, 7), [])  # takım dövüşü kazandı
 
+    def test_minyondayken_kacan_savas(self):
+        m = self.mac(*(kesim(1210 + i, k, 6, xy=(9000, 5000)) for i, k in enumerate((2, 3, 4))))
+        for dk, k in enumerate(m["kareler"]):
+            k["1"][2] = 9 * dk
+        x = next(x for x in ders.ders(lolkoc.incele(m, m["oyuncular"][0]))["isler"] if "CS toplarken" in x["baslik"])
+        self.assertEqual(x["kanit"], "20:10: sen üst koridor bölgesinde o dakika 9 CS aldın, takımından 3 kişi öldü, rakipten kimse ölmedi.")
+
     def test_takim_eksikken(self):
         m = self.mac(kesim(1190, 3, 7), kesim(1200, 2, 6), kesim(1220, 1, 6))
         for kare in m["kareler"]:

@@ -169,6 +169,12 @@ def ders(r, gecmis=(), isim=str, esya=None, anlar=()):
         isler.append((400 * len(L), f"{len(L)} dövüşte herkesten önce öldün, takımın dövüşü kaybetti" if len(L) > 1 else "Bir dövüşte herkesten önce öldün, takımın dövüşü kaybetti",
                       "; ".join(f"{x['zaman']}: takımından {x['acilis'][1]}, rakipten {x['acilis'][0]} kişi öldü" if x["acilis"][0] else f"{x['zaman']}: takımından {x['acilis'][1]} kişi öldü, rakipten kimse ölmedi" for x in L) + ".",
                       "Rakibin ana yetenekleri harcanana kadar geride bekle; dövüşü sen başlatacaksan önce takımının arkanda olduğuna bak."))
+    L = lolkoc.kacanlar(r["dovus"])
+    if L:
+        isler.append((500 * len(L), f"Uzakta CS toplarken takımın {len(L)} savaş kaybetti" if len(L) > 1 else "Uzakta CS toplarken takımın bir savaş kaybetti",
+                      "; ".join(f"{x['zaman']}: sen {x['yer']} bölgesinde o dakika {x['cs']} CS aldın, takımından {x['olen']}, rakipten {x['alinan']} kişi öldü" if x["alinan"] else
+                                f"{x['zaman']}: sen {x['yer']} bölgesinde o dakika {x['cs']} CS aldın, takımından {x['olen']} kişi öldü, rakipten kimse ölmedi" for x in L) + ".",
+                      "Takımından uzakta tek dalga ya da kamp al, sonra haritaya bak. Takımın toplanıyorsa ikincisini bırakıp ona yürü."))
     katil = Counter(x["katil"] for x in O if x["katil"])
     if katil and katil.most_common(1)[0][1] >= 3:
         ad, n = katil.most_common(1)[0]
