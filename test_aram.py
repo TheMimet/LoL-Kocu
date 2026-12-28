@@ -53,6 +53,15 @@ class Klasor(unittest.TestCase):
             self.addCleanup(y.stop)
 
 
+class OluSuresi(unittest.TestCase):
+    def test_kargasada_kisaltilir_riot_kaydinda_gercegine_olceklenir(self):
+        m = mac([kesim(100, 1, 6)])  # istemci toplam ölü süresini vermez; 1. seviye Vadi'de 10 sn
+        (a, b), = aram.olu_araliklari(m)[1]
+        self.assertEqual((a, round(b)), (100000, 107700))
+        m["oyuncular"][0]["olu_sn"] = 9
+        self.assertEqual(aram.olu_araliklari(m)[1], [(100000, 109000)])
+
+
 class Toplama(Klasor):
     def topla(self, hesap="O1#t1", **k):
         satir = lambda no, kuyruk: {"gameId": no, "platformId": "EUW1", "queueId": kuyruk}
@@ -80,7 +89,7 @@ class Toplama(Klasor):
 class Mac(unittest.TestCase):
     def test_olumler(self):
         m = mac([kesim(60, 1, 6, [7]), kesim(65, 2, 6), kesim(70, 8, 3),          # üç kişilik dövüşün ilk ölümü
-                 kesim(200, 2, 6), kesim(201, 3, 6), kesim(208, 1, 6), kule(230, 100),  # iki kişi eksikken; ardından kule
+                 kesim(200, 2, 6), kesim(201, 3, 6), kesim(206, 1, 6), kule(230, 100),  # iki kişi eksikken; ardından kule
                  kesim(400, 1, 6), kule(410, 200)])                                 # tek başına; giden rakibin kulesi
         a, b, c = aram.olumler(m, m["oyuncular"][0])
         self.assertEqual((a["ilk"], a["dovus"], a["eksik"], a["kule"], a["zaman"], a["dusman"]), (True, True, 0, 0, "1:00", 2))

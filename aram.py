@@ -83,6 +83,9 @@ def dovusler(mac):
     return [g for g in grup if len(g) >= 3]
 
 
+CANLANMA_KATI = .77  # ARAM'da canlanma Vadi'den kısa: 110 oyuncu-maçta (450) gerçek ölü süresi / seviyeden hesaplanan
+
+
 def olu_araliklari(mac):
     """{oyuncu: [(öldüğü an, döndüğü an)]} ms. Süre seviyeden tahmindir; toplam ölü süresi biliniyorsa (Riot kaydı) ona ölçeklenir"""
     sonuc = {}
@@ -91,7 +94,7 @@ def olu_araliklari(mac):
         for t in (e["timestamp"] for e in mac["olaylar"] if e["type"] == "CHAMPION_KILL" and e["victimId"] == p["pid"]):
             sv = lolkoc.seviye(mac["kareler"][min(int(t // 60000), len(mac["kareler"]) - 1)][str(p["pid"])][1])
             L.append((t, 1000 * lolkoc.CANLANMA[max(1, min(sv, 18)) - 1]))
-        olcek = 1000 * p["olu_sn"] / sum(s for _, s in L) if L and p["olu_sn"] else 1
+        olcek = 1000 * p["olu_sn"] / sum(s for _, s in L) if L and p["olu_sn"] else CANLANMA_KATI
         sonuc[p["pid"]] = [(t, t + s * olcek) for t, s in L]
     return sonuc
 
