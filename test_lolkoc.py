@@ -78,6 +78,13 @@ class Dovus(unittest.TestCase):
         self.assertEqual((x["durum"], hata), ("minyon", None))
         self.assertEqual(self.anlar(kesim(1192, 1, 6), *kayip, cs=9)[0][0]["durum"], "olu")
 
+    def test_pes_pese_olumler_tek_savas(self):
+        agir = [kesim(sn, k, 6, xy=(7000, 7000)) for sn, k in ((1210, 2), (1237, 3), (1246, 4))]
+        L, hata = self.anlar(*agir, cs=9)
+        self.assertEqual(([(x["zaman"], x["olen"]) for x in L], hata), ([("20:10", 3)], "1 kez (20:10)"))
+        self.assertEqual(self.anlar(kesim(1210, 2, 6, xy=(7000, 7000)), *agir[2:], cs=9)[0], [])  # arada 36 saniye
+        self.assertEqual(self.anlar(*agir, cs=9, yer=(1000, 1000))[0][0]["durum"], "uzak")  # üssündeyken CS toplanmaz
+
     def test_katilinan_savas(self):
         ucu = lambda *k: [kesim(1210 + 2 * i, *x, xy=(7000, 7000)) for i, x in enumerate(k)]
         self.assertEqual([self.anlar(*ucu(*k))[0][0]["durum"] for k in (((1, 6), (2, 6), (7, 3)), ((2, 6), (1, 6), (7, 3)))], ["ilk", "oldu"])

@@ -431,24 +431,24 @@ def eksikler(mac, kesim, e, takim):
 DOVUS_YAKIN, DOVUS_UZAK = 2500, 5000  # iki ölüm yakınsa aynı dövüştür; bu ikisi arasındaysa ortak oyuncu aranır, daha uzaksa değildir
 
 
-def ayni_dovus(a, b):
-    """İki ölüm aynı dövüşten mi? Arada en çok 15 saniye olmalı; biraz uzaktaki ölümlerde ikisinde de yer alan bir oyuncu aranır,
+def ayni_dovus(a, b, sure=15):
+    """İki ölüm aynı dövüşten mi? Arada en çok sure saniye olmalı; biraz uzaktaki ölümlerde ikisinde de yer alan bir oyuncu aranır,
     yoksa yan yana süren iki ayrı dövüş birleşirdi."""
-    if abs(a["timestamp"] - b["timestamp"]) > 15000:
+    if abs(a["timestamp"] - b["timestamp"]) > sure * 1000:
         return False
     uzak = uzaklik(a["position"], b["position"])
     kisi = lambda e: {e["victimId"], e["killerId"], *e.get("assistingParticipantIds", [])} - {0}
     return uzak <= DOVUS_YAKIN or uzak <= DOVUS_UZAK and bool(kisi(a) & kisi(b))
 
 
-def takim_dovusleri(mac):
+def takim_dovusleri(mac, sure=15):
     """Koridor evresinden sonra en az üç kişinin öldüğü dövüşler: [dövüşteki ölüm olayları], oluş sırasıyla.
     Birbirine ayni_dovus ile bağlanan ölümler aynı dövüştür; bir ölüm iki grubu bağlıyorsa gruplar birleşir. İlk ölümü bir üste olanlar girmez:
     üssünü savunan takım zaten kaybetmektedir, orada önce ölmek yenilginin nedeni sayılamaz."""
     grup = []
     for e in mac["olaylar"]:
         if e["type"] == "CHAMPION_KILL":
-            bagli = [g for g in grup if any(ayni_dovus(e, k) for k in g)]
+            bagli = [g for g in grup if any(ayni_dovus(e, k, sure) for k in g)]
             grup = [g for g in grup if g not in bagli] + [sorted([k for g in bagli for k in g] + [e], key=lambda k: k["timestamp"])]
     return [g for g in sorted(grup, key=lambda g: g[0]["timestamp"]) if len(g) >= 3 and g[0]["timestamp"] >= 14 * 60000
             and bolge(g[0]["position"]["x"], g[0]["position"]["y"]) not in ("kendi üssün", "rakip üs")]
@@ -460,6 +460,7 @@ def skor(dovus, takim):
     return len(dovus) - olen, olen
 
 
+SAVAS_ARA = 30  # maç dökümünde iki ölümün arası: takım peş peşe eriyorsa tek savaştır, geç kalan ancak böyle görünür
 KACAN_UZAK, KACAN_CS = 4000, 6  # dövüşe bundan uzakta olan orada değildir; o dakikada en az bir dalga ya da kamp kadar CS alan toplamaktadır
 
 
@@ -469,7 +470,7 @@ def dovus_anlari(mac, ben):
     Konum dakikada bir yazılır: iki kayıt arasındaki yer orantıyla bulunur. pay: katkı verdiği öldürme, hasar: ölmeden önce verdiği."""
     pid, biz, sonuc = ben["pid"], {p["pid"] for p in mac["oyuncular"] if p["takim"] == ben["takim"]}, []
     yerler, kareler, olum = mac.get("yerler") or [], mac["kareler"], [e for e in mac["olaylar"] if e["type"] == "CHAMPION_KILL" and e["victimId"] == pid]
-    for g in takim_dovusleri(mac):
+    for g in takim_dovusleri(mac, SAVAS_ARA):
         t, yer, i = g[0]["timestamp"], g[0]["position"], int(g[0]["timestamp"] // 60000)
         alinan, olen = skor(g, biz)
         benim = next((e for e in g if e["victimId"] == pid), None)
@@ -489,7 +490,7 @@ def dovus_anlari(mac, ben):
             a, b = yerler[i][str(pid)], yerler[i + 1][str(pid)]
             ben_yer = {k: a[j] + (b[j] - a[j]) * (t / 60000 - i) for j, k in enumerate("xy")}
             x["yer"], x["cs"] = bolge(*cevir(ben_yer["x"], ben_yer["y"], ben["takim"])), kareler[i + 1][str(pid)][2] - kareler[i][str(pid)][2]
-            x["durum"] = "yakin" if uzaklik(ben_yer, yer) <= KACAN_UZAK else "minyon" if x["cs"] >= KACAN_CS else "uzak"
+            x["durum"] = "yakin" if uzaklik(ben_yer, yer) <= KACAN_UZAK else "minyon" if x["cs"] >= KACAN_CS and x["yer"] != "kendi üssün" else "uzak"
         sonuc.append(x)
     return sonuc
 
@@ -618,7 +619,7 @@ def inceleme(mac, ben, olum, adet=6, isim=str):
         elif o["tur"] == "yalnız yakalanma":
             baslik = f"Tek başına {o['dusman']} kişiye yakalandın"
         elif ilk:
-            tur, baslik = "mekanik", "Takım savaşında ilk ölen sendin"
+            tur, baslik = "mekanik", "Takım savaşında takımından ilk ölen sendin"
             onem += .5
         elif o["tur"] == "takım savaşı":
             baslik = "Takım savaşında öldün"
