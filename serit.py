@@ -1,7 +1,7 @@
 """Oyunun üstünde, tıklamayı geçiren iki pencere.
 
 Yükleme ekranı: herkesin lig, galibiyet ve ustalık bilgisi (canli.py) oyundaki kendi kartının üstünde; adını gizleyen gizli kalır, maç başlayınca kapanır.
-Oyun içi şerit: maçın hedefi, kendi CS hızın ve ölüm sayın (kendi maçlarının aynı dakikasıyla yan yana), şampiyonunun şu anki
+Oyun içi şerit: maçın hedefi, kendi CS hızın, ölüm sayın ve takımının öldürmelerine katılımın (kazandığın maçların aynı dakikasıyla yan yana), şampiyonunun şu anki
 seviyende güçlü mü zayıf mı olduğu. Veri arka planda okunur, çizim hiç beklemez. Yalnızca oyunun resmî Live Client Data API'sini okur; oyunun belleğine
 ve penceresine dokunmaz. Maçta rakip bilgisi, bekleme süresi ya da "şimdi şunu yap" uyarısı gösterilmez (Riot kuralları).
 """
@@ -39,12 +39,13 @@ YAZITIPI, METIN = "Bahnschrift SemiBold Condensed", "Segoe UI"
 # Yükleme ekranındaki kartlar, 1920x1080'de piksel (16.12 sürümünün ekran görüntüsünden ölçüldü): sıranın ortası, iki kartın
 # ve iki takımın arası; bilginin eni ve alt kenarı (şampiyon adının hemen üstü)
 ORTA, ARA, SIRA_ARASI, EN, ALT = 955, 296, 523, 248, 406
+EN_AZ_OLDURME = 5  # takım bundan az öldürdüyse katılım oranı yazılmaz: tek öldürmeyle %0'dan %100'e oynar
 EN_AZ_MAC = 5  # ortalama yazmak için bu rolde, o dakikaya kadar sürmüş maç sayısı
 KOPUK = 15  # oyun bu kadar saniye yanıt vermezse eski sayılar ekranda bırakılmaz
 HEDEF = {
     "olum": "En fazla 5 ölüm", "1v1": "Bire bir dövüşten önce can, seviye ve eşya farkına bak", "yakalanma": "Görüşsüz alana tek başına girme",
     "gank": "Rakip ormancı görünmüyorken öne çıkma", "bedel": "Ejder ve Baron'dan önce ölme", "erken": "Koridorda farkı küçük tut",
-    "acilis": "Dövüşe ilk giren sen olma", "eksik": "Arkadaşın ölüyken dövüşme, geri çekil", "cs": "Dövüşten sonra ilk iş dalga ya da kamp", "gorus": "Her üs dönüşünde bir totem", "kontrol": "Her üs dönüşünde kontrol totemi",
+    "acilis": "Dövüşe ilk giren sen olma", "eksik": "Arkadaşın ölüyken dövüşme, geri çekil", "kacan": "20'den sonra uzak koridorda tek dalga", "cs": "Dövüşten sonra ilk iş dalga ya da kamp", "gorus": "Her üs dönüşünde bir totem", "kontrol": "Her üs dönüşünde kontrol totemi",
     "kp": "Ejder ve Alamet öncesi takıma yaklaş", "hasar": "Dövüşlere takımınla gir", "altin": "Geri düşünce dövüş değil, güvenli kaynak"}
 
 
@@ -94,13 +95,24 @@ def dakikalik(maclar, deger):
     return sonuc
 
 
+def oldurmeler(r, dk):
+    """O dakikaya kadar (takımın öldürmesi, oyuncunun payı olanlar)"""
+    pid, biz = r["ben"]["pid"], {p["pid"] for p in r["mac"]["oyuncular"] if p["takim"] == r["ben"]["takim"]}
+    L = [e for e in r["mac"]["olaylar"] if e["type"] == "CHAMPION_KILL" and e["timestamp"] <= dk * 60000 and e["killerId"] in biz]
+    return len(L), sum(pid in (e["killerId"], *e.get("assistingParticipantIds", [])) for e in L)
+
+
 def hazirlik(maclar, rol):
-    """Maçtan önce belli olanlar: bu roldeki hedef; dakika dakika ortalama CS ve kazanılan maçlardaki ortalama ölüm"""
+    """Maçtan önce belli olanlar: bu roldeki hedef; kazanılan maçlarda dakika dakika ortalama CS, ölüm ve öldürmelere katılım.
+    Yeterli galibiyet yoksa CS bütün maçların ortalamasıdır (csAd)."""
     o = uygulama.hedef(maclar, rol)
     rolde = [r for r in maclar if r["ben"]["rol"] == rol and r["olumler"] is not None][:30]
-    return {"hedef": HEDEF.get(o["kod"]) if o else None,
-            "cs": dakikalik(rolde, lambda r, dk: r["mac"]["kareler"][dk][str(r["ben"]["pid"])][2]),
-            "olum": dakikalik([r for r in rolde if r["ben"]["kazandi"]], lambda r, dk: sum(x["dk"] <= dk for x in r["olumler"]))}
+    galip = [r for r in rolde if r["ben"]["kazandi"]]
+    cs = lambda L: dakikalik(L, lambda r, dk: r["mac"]["kareler"][dk][str(r["ben"]["pid"])][2])
+    takim, benim_ = (dakikalik(galip, lambda r, dk, i=i: oldurmeler(r, dk)[i]) for i in (0, 1))
+    return {"hedef": HEDEF.get(o["kod"]) if o else None, "csAd": "galibiyette" if len(galip) >= EN_AZ_MAC else "ortalaman",
+            "cs": cs(galip if len(galip) >= EN_AZ_MAC else rolde), "olum": dakikalik(galip, lambda r, dk: sum(x["dk"] <= dk for x in r["olumler"])),
+            "kp": [b / t if t else 0 for t, b in zip(takim, benim_)]}
 
 
 def aram_hazirlik():
@@ -141,16 +153,20 @@ class CsHizi:
         return min(cs / (self.an / 60), (cs + 9) / dk) if self.an else (cs + 4.5) / dk
 
 
-def olculer(p, sn, hazir, hiz):
-    """Şeritteki sayılar: [(ad, değer, altındaki açıklama, renk)]. Ortalamalar maç sonunun değil, bu dakikanındır."""
+def olculer(p, sn, hazir, hiz, oldurme=0):
+    """Şeritteki sayılar: [(ad, değer, altındaki açıklama, renk)]. Ortalamalar maç sonunun değil, bu dakikanındır.
+    oldurme: takımın toplam öldürmesi, skor tablosundaki gibi"""
     yaz, dk, sonuc = lambda x: f"{x:.1f}".replace(".", ","), sn / 60, []
     cs = hiz.hesapla(p["scores"]["creepScore"], sn)
     if cs is not None and p.get("position") != "UTILITY":
         ort = ara_deger(hazir["cs"], dk)
         ort = ort and ort / dk
-        sonuc.append(("CS/dk", yaz(cs), f"ortalaman {yaz(ort)}" if ort else "", KOTU if ort and cs <= ort - .5 else IYI if ort and cs >= ort + .5 else YAZI))
+        sonuc.append(("CS/dk", yaz(cs), f"{hazir.get('csAd', 'ortalaman')} {yaz(ort)}" if ort else "", KOTU if ort and cs <= ort - .5 else IYI if ort and cs >= ort + .5 else YAZI))
     olum, ort = p["scores"]["deaths"], ara_deger(hazir["olum"], dk)
     sonuc.append(("Ölüm", str(olum), "" if ort is None else f"galibiyette {yaz(ort)}", KOTU if ort is not None and olum >= ort + 1 else YAZI))
+    if oldurme >= EN_AZ_OLDURME:
+        kp, ort = (p["scores"].get("kills", 0) + p["scores"].get("assists", 0)) / oldurme, ara_deger(hazir.get("kp") or [], dk)
+        sonuc.append(("Katılım", f"%{100 * kp:.0f}", f"galibiyette %{100 * ort:.0f}" if ort else "", YAZI if not ort else KOTU if kp <= ort - .1 else IYI if kp >= ort + .1 else YAZI))
     d, durum = meta.seviye_dilimi(p.get("level", 0)), hazir.get("seviye")
     if p.get("level") and durum and durum[d] in SEVIYE:
         sonuc.append((f"Seviye {p['level']}", SEVIYE[durum[d]][0], f"{('1-5', '6-10', '11-15', '16+')[d]} arası" if d < 3 else "16 ve sonrası", SEVIYE[durum[d]][1]))
@@ -286,13 +302,14 @@ class Izleyici:
         if not p:
             return
         if self.hazir is None:
-            self.hazir = {"hedef": None, "cs": [], "olum": [], "seviye": None}  # biri okunamazsa her saniye yeniden denenmez, şerit onsuz açılır
+            self.hazir = {"hedef": None, "cs": [], "olum": [], "kp": [], "seviye": None}  # biri okunamazsa her saniye yeniden denenmez, şerit onsuz açılır
             for oku_ in (aram_hazirlik,) if aramda else (lambda: hazirlik(lolkoc.yukle(100), p.get("position", "")), lambda: {"seviye": seviye_durumu(p)}):
                 try:
                     self.hazir |= oku_()
                 except Exception as e:
                     bir_kez(f"maç öncesi bilgi hazırlanamadı: {type(e).__name__}: {e}")
-        self.icerik = self.hazir["hedef"], aram_olculer(p, veri, sn, self.hazir) if aramda else olculer(p, sn, self.hazir, self.hiz)
+        oldurme = sum((x.get("scores") or {}).get("kills", 0) for x in veri["allPlayers"] if x.get("team") == p.get("team"))
+        self.icerik = self.hazir["hedef"], aram_olculer(p, veri, sn, self.hazir) if aramda else olculer(p, sn, self.hazir, self.hiz, oldurme)
 
     def calis(self):
         while True:
@@ -325,7 +342,7 @@ class Pencere:
         def ciz():
             c = katman.Tuval(1, 1)
             # Sütunlar rakam değiştikçe oynamasın diye en geniş değere göre açılır
-            genis = [max(c.olc(ad, METIN, 12 * o)[0], c.olc(alt, METIN, 12 * o)[0], c.olc("00,0" if deger[0].isdigit() else deger, YAZITIPI, 25 * o)[0]) for ad, deger, alt, _ in olcu]
+            genis = [max(c.olc(ad, METIN, 12 * o)[0], c.olc(alt, METIN, 12 * o)[0], c.olc("00,0" if deger[0].isdigit() else "%100" if deger[0] == "%" else deger, YAZITIPI, 25 * o)[0]) for ad, deger, alt, _ in olcu]
             en = max(sum(genis) + 26 * o * (len(olcu) - 1), c.olc(hedef, YAZITIPI, 18 * o)[0] + 17 * o if hedef else 0)
             c.sil()
             ust = 36 * o if hedef else 0

@@ -112,7 +112,7 @@ def durum(rol="", kimlik=""):
             "ders": ders.ders(r, tum, isim, bedel, lolkoc.inceleme(m, b, r["olumler"], isim=isim)) if r["olumler"] is not None else None,
             "yakan": [[bul({"sampiyon": ad})[0], bul({"sampiyon": ad})[1], y, v] for ad, y, v in lolkoc.en_cok_hasar(m, b)] if r["olumler"] else [],
             "sans": seyir, "asama": kayip.asamalar(r, seyir) if seyir and len(seyir) > 5 else [],
-            "gorev": gorev.get(r["id"]), "kontrol": b["kontrol"], "fark": fark, "olumler": r["olumler"], "rakipOlum": rakip_olum.get(r["id"]),
+            "gorev": gorev.get(r["id"]), "kontrol": b["kontrol"], "fark": fark, "olumler": r["olumler"], "dovus": r["dovus"], "rakipOlum": rakip_olum.get(r["id"]),
             "hatalar": [[lolkoc.COZUM[k][0], v, lolkoc.COZUM[k][1]] for k, v in
                         sorted(r["hata"].items(), key=lambda x: -etki.get(x[0], (0,))[0])]})  # maça en çok mal olan önce
     lig = [{"ad": ad, "kod": g[-1][1], "amblem": g[-1][1].lower(), "kume": KUME[g[-1][1]] + ("" if g[-1][1] in lolkoc.LIG[7:] else " " + g[-1][2]), "lp": g[-1][3], "g": g[-1][4], "m": g[-1][5],
@@ -134,15 +134,11 @@ def kimlik(metin):
 
 
 def hedef(maclar, rol):
-    """Bu maç için tek hedef: oyuncunun bu rolde (az maç varsa bütün rollerde) maça en çok mal olan hatası."""
-    cift = lolkoc.ciftler(maclar)
-    rolde = [c for c in cift if c[0]["ben"]["rol"] == rol]
-    if len(rolde) >= 8:
-        cift = rolde
-    o = lolkoc.oncelikler(cift)
-    return o and {"kod": o[0][0], "ad": lolkoc.COZUM[o[0][0]][0], "cozum": lolkoc.COZUM[o[0][0]][1],
-                  "rol": lolkoc.ROL[rol] if cift is rolde else "", "mac": len(cift), "kez": o[0][1],
-                  "son": [[a["ben"]["sampiyon"], a["ben"]["kazandi"], a["hata"].get(o[0][0])] for a, _ in cift[:5]]} or None
+    """Bu maç için tek hedef (lolkoc.hedef_sec); maçtan sonra kayip.gorevler aynı hedefin tutup tutmadığına bakar."""
+    o, cift, yalniz = lolkoc.hedef_sec(lolkoc.ciftler(maclar), rol)
+    return o and {"kod": o[0], "ad": lolkoc.COZUM[o[0]][0], "cozum": lolkoc.COZUM[o[0]][1],
+                  "rol": lolkoc.ROL[rol] if yalniz else "", "mac": len(cift), "kez": o[1],
+                  "son": [[a["ben"]["sampiyon"], a["ben"]["kazandi"], a["hata"].get(o[0])] for a, _ in cift[:5]]}
 
 
 def ikili_sec(ikililer, ben, o, sampiyon):

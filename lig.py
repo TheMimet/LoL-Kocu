@@ -43,6 +43,7 @@ HATA = {
     "bedel": ("Hedef öncesi ölmek", "En az 2 ölümün ardından bir dakika içinde yakındaki kulenin, ejderin ya da Baron'un gitmesi", "Ejder ve Baron çıkmadan bir dakika önce riskli dövüşe girme; ölüysen hedef de gider."),
     "eksik": ("Takımı eksikken dövüşmek", "14. dakikadan sonra, takımından rakipten daha çok kişi ölüyken başlayan bir dövüşte, kendi üssü dışında ölmek", "Arkadaşın ölünce geri çekil; o dönene kadar yalnız kendi tarafındaki dalgayı al."),
     "acilis": ("Dövüşte herkesten önce ölmek", "14. dakikadan sonra, en az üç kişinin öldüğü en az 2 dövüşte ilk ölen olmak", "Rakibin ana yetenekleri harcanana kadar menzilin dışında bekle; başlatan sensen önce takımının arkanda olduğuna bak."),
+    "kacan": ("CS toplarken savaşı kaçırmak", "14. dakikadan sonra, en az üç kişinin öldüğü ve takımın kaybettiği bir dövüş sürerken uzakta en az 6 CS toplamak", "Takımından uzakta tek dalga ya da kamp al, sonra haritaya bak: takımın toplanıyorsa ikincisini bırak."),
     "gec": ("Geç oyunda tek yakalanmak", "25. dakikadan sonra takım savaşı dışında ölmek", "Geç oyunda tek ölüm maçı bitirebilir: dalgaya giderken de takımının yetişeceği yerde kal."),
     "harita": ("Erken oyunda haritaya katılmamak", "Orman ya da orta koridorda, ilk 15 dakikada rol rakibin dışındakilere en fazla 1 öldürme ya da asist", "Kampını ya da dalganı bitirince en yakın koridora bak: rakip öne çıktıysa git, çıkmadıysa zorlamadan dön."),
     "cs": ("Düşük CS", "Dakikada rol hedefinin altında CS toplamak (üst ve orta 6,5; alt 7)", "Dövüş yokken en yakın dalga ya da kamp; geçen her boş dalga yaklaşık bir can değerindedir."),
@@ -197,11 +198,14 @@ def sayfa(maclar, rol="", kume=""):
 
 def ozet(dosyalar):
     def oku():
+        var = set()  # aynı maç birden çok dosyada olabilir
         for d in dosyalar:
             with gzip.open(d, "rt", encoding="utf-8") as f:
                 for x in f:
                     x = json.loads(x)
-                    yield x["lig"], x["mac"]
+                    if x["mac"]["id"] not in var:
+                        var.add(x["mac"]["id"])
+                        yield x["lig"], x["mac"]
     OZET.write_text(json.dumps({"tarih": time.strftime("%Y-%m-%d"), "ligler": ozetle(oku())}, separators=(",", ":")), encoding="utf-8")
     print("Özet yazıldı:", {k: v["mac"] for k, v in yukle()["ligler"].items()}, OZET.stat().st_size, "bayt")
 

@@ -131,6 +131,10 @@ def iz(kod, L):
             return f"Bu maçlarda {len(O)} dövüşte herkesten önce öldün, {sum(o['acilis'][0] < o['acilis'][1] for o in O)} tanesini takımın kaybetti. En sık yer {yer} ({n}), en çok {evre} ({m})."
         return ((f"{len(O)} ölümünün ardından {', '.join(f'{v} {a}' for a, v in giden)} gitti." if kod == "bedel" else f"Bu maçlardaki {len(O)} ölümün {k} tanesi {t}." if kod == "olum" else f"Bu maçlarda böyle {len(O)} ölüm var.")
                 + f" En sık yer {yer} ({n}), en çok {evre} ({m}).")
+    if kod == "kacan":
+        K = [x for r in olan for x in lolkoc.kacanlar(r["dovus"])]
+        yer, n = Counter(x["yer"] for x in K).most_common(1)[0]
+        return f"Bu maçlarda takımın {len(K)} savaşı sen uzakta CS toplarken kaybetti. En sık olduğun yer {yer} ({n}). {lolkoc.COZUM[kod][1]}"
     if kod in ("erken", "altin"):
         ort = lambda D, f: sum(map(f, D)) / len(D) if D else None
         erken = lambda r: sum(o["dk"] < 15 for o in r["olumler"])
@@ -145,14 +149,15 @@ def iz(kod, L):
 
 
 def gorevler(maclar):
-    """Her maç için o maçtan önceki 30 maça göre en önemli tek hedef ve tutup tutmadığı: {maç: [ad, tuttu mu, ayrıntı]}"""
+    """Her maç için o maça girerken gösterilen hedef (lolkoc.hedef_sec) ve tutup tutmadığı: {maç: [ad, tuttu mu, ayrıntı]}"""
     cift = lolkoc.ciftler(maclar)
     sonuc = {}
     for i, (r, _) in enumerate(cift):
-        once = cift[i + 1:i + 31]
-        o = lolkoc.oncelikler(once) if len(once) >= 10 else []
+        if len(cift) - i <= 10:  # öncesinde en az 10 maç olmalı
+            break
+        o, once, _ = lolkoc.hedef_sec(cift[i + 1:], r["ben"]["rol"])
         if o:
-            sonuc[r["id"]] = [lolkoc.COZUM[o[0][0]][0], o[0][0] not in r["hata"], r["hata"].get(o[0][0], ""), o[0][1], len(once)]
+            sonuc[r["id"]] = [lolkoc.COZUM[o[0]][0], o[0] not in r["hata"], r["hata"].get(o[0], ""), o[1], len(once)]
     return sonuc
 
 
