@@ -26,6 +26,11 @@ jobs:
           path: meta_ham.jsonl
           key: meta-ham-${{ github.run_id }}
           restore-keys: meta-ham-
+      - uses: actions/cache/restore@v4  # ayrı kayıt: öbürünün yolu değişirse eldeki maçlar kaybolur
+        with:
+          path: aram_ham.jsonl
+          key: aram-ham-${{ github.run_id }}
+          restore-keys: aram-ham-
       - env:
           RIOT_API_KEY: ${{ secrets.RIOT_API_KEY }}
           DAKIKA: ${{ inputs.dakika || '60' }}
@@ -37,6 +42,11 @@ jobs:
         with:
           path: meta_ham.jsonl
           key: meta-ham-${{ github.run_id }}-${{ github.run_attempt }}
+      - if: always() && hashFiles('aram_ham.jsonl') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: aram_ham.jsonl
+          key: aram-ham-${{ github.run_id }}-${{ github.run_attempt }}
       - run: |
           git diff --quiet meta.json && { echo "Özet değişmedi"; exit 0; }
           git config user.name "github-actions[bot]"

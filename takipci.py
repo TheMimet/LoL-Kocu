@@ -145,7 +145,7 @@ def calistir():
                     takip.serit -= 1
                 elif i == "indir":
                     istemci.hesap_esle()  # maç hangi hesapla oynandıysa onunki indirilir
-                    yeni = lolkoc.api_topla(10)
+                    yeni = lolkoc.api_topla(10) + uygulama.kargasa_topla()
                     yaz(f"maç sonrası: {yeni} yeni maç")
                     if yeni:
                         takip.bekleyen = []

@@ -18,7 +18,7 @@ VERI = {"yama": "1", "run": {}, "id": {}, "ikon": {}, "esya": {}, "fiyat": {}, "
         "sampiyon": {a: [a, ["Fighter"]] for h in (*oneri.HAVUZ.values(), *oneri.RAKIP.values()) for a in h}}
 SHEN = [{"ben": {"sampiyon": "Shen", "rol": "TOP", "kazandi": True}, "rakip": None, "hata": {}}] * 4
 SECIM = {"rol": "TOP", "ben": "", "secebilir": True, "yasakta": True, "sira": "", "yasaklanan": "", "yasakVar": True, "buyuler": [4, 14],
-         "niyet": [], "rakipler": [], "rakip": "", "takim": [], "kapali": []}
+         "niyet": [], "rakipler": [], "rakip": "", "takim": [], "kapali": [], "aram": 0, "yedek": []}
 
 
 class Icerik(unittest.TestCase):
@@ -73,8 +73,20 @@ class Icerik(unittest.TestCase):
 
     def test_rolsuz_secim(self):
         self.assertEqual(self.icerik(rol="")[0], "Ban adayların")  # en çok oynanan rol
-        self.assertIsNone(self.icerik(rol="", yasakta=False, yasakVar=False))  # ARAM
+        self.assertIsNone(self.icerik(rol="", yasakta=False, yasakVar=False))  # rol verilmeyen, ARAM olmayan mod
         self.assertIsNone(self.icerik(maclar=[], rol=""))
+
+
+class AramIcerik(unittest.TestCase):
+    def test_uc_secenek_ve_hazirlik(self):
+        istat = {**ISTAT, "aram": {"sampiyon": {k: {"n": 400, "g": g, "dk": [1000, 6], "sayfa": [], "donanim": [400, [[1, 300]], [], [[[4, 11], 300]]]} for k, g in (("Garen", 180), ("Shen", 220), ("Teemo", 210), ("Darius", 160))}}}
+        veri = {**VERI, "esya": {"1": "Kılıç"}, "buyu": {**VERI["buyu"], "4": ["Sıçra", "SummonerFlash"]}}
+        s = {**SECIM, "rol": "", "yasakta": False, "yasakVar": False, "ben": "Garen", "aram": 450}
+        with mock.patch.object(oneri.meta, "yukle", return_value=istat), mock.patch.object(secim.aram, "yukle", return_value=[]):
+            baslik, sira, _, satir = secim.icerik({**s, "yedek": ["Shen", "Teemo", "Darius"]}, [], veri)
+            tek = secim.icerik(s, [], veri)
+        self.assertEqual((baslik, sira, [x[0] for x in satir], satir[0][2]), ("Seçebileceklerin", False, ["Shen", "Teemo", "Garen", None], "ARAM'da %55 kazanıyor (400 maç)"))
+        self.assertEqual((tek[0], tek[3][0][1], tek[3][1:]), ("Maça hazırlık", "Garen (sende)", [(None, "Büyüler", "Sıçra + Çarp"), (None, "Sık bitirilen eşyalar", "Kılıç")]))
 
 
 class Pencere(unittest.TestCase):

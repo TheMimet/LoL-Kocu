@@ -20,4 +20,5 @@ davet-kodlari.txt
 *.yeni
 .wrangler/
 meta_ham.jsonl
+aram_ham.jsonl
 lig-ham/

@@ -17,6 +17,7 @@ import urllib.error
 import urllib.request
 from ctypes import wintypes
 
+import aram
 import canli
 import istemci
 import katman
@@ -100,6 +101,23 @@ def hazirlik(maclar, rol):
     return {"hedef": HEDEF.get(o["kod"]) if o else None,
             "cs": dakikalik(rolde, lambda r, dk: r["mac"]["kareler"][dk][str(r["ben"]["pid"])][2]),
             "olum": dakikalik([r for r in rolde if r["ben"]["kazandi"]], lambda r, dk: sum(x["dk"] <= dk for x in r["olumler"]))}
+
+
+def aram_hazirlik():
+    """ARAM için: hedef ve kazanılan maçlardaki dakika dakika ortalama ölüm; CS ve seviye gücü orada ölçü değildir"""
+    maclar = aram.yukle(30)
+    return {"hedef": aram.HEDEF.get(aram.hedef(maclar)), "olum": dakikalik([r for r in maclar if r["ben"]["kazandi"]], lambda r, dk: sum(x["dk"] <= dk for x in r["olumler"]))}
+
+
+def aram_olculer(p, veri, sn, hazir):
+    """Şeridin ARAM'daki sayıları; hepsi skor tablosunda zaten görünür"""
+    takim = [x["scores"] for x in veri["allPlayers"] if x.get("team") == p.get("team") and "kills" in x.get("scores", {})]
+    oldurme, s = sum(x["kills"] for x in takim), p["scores"]
+    L = olculer({"scores": s, "position": "UTILITY"}, sn, hazir, CsHizi())
+    if oldurme >= 5:
+        kp, ort = (s["kills"] + s["assists"]) / oldurme, sum(x["kills"] + x["assists"] for x in takim) / len(takim) / oldurme
+        L.append(("Katılım", f"%{100 * kp:.0f}", f"takımın %{100 * ort:.0f}", KOTU if kp <= ort - .1 else IYI if kp >= ort + .1 else YAZI))
+    return L
 
 
 def ara_deger(liste, dk):
@@ -263,17 +281,18 @@ class Izleyici:
         oyun = veri.get("gameData") or {}
         sn = oyun.get("gameTime", 0)
         self.basladi = self.basladi or sn >= 1
-        p = benim(veri) if sn >= 1 and oyun.get("mapNumber") == 11 else None
+        aramda = oyun.get("mapNumber") == lolkoc.ARAM
+        p = benim(veri) if sn >= 1 and (aramda or oyun.get("mapNumber") == 11) else None
         if not p:
             return
         if self.hazir is None:
             self.hazir = {"hedef": None, "cs": [], "olum": [], "seviye": None}  # biri okunamazsa her saniye yeniden denenmez, şerit onsuz açılır
-            for oku_ in (lambda: hazirlik(lolkoc.yukle(100), p.get("position", "")), lambda: {"seviye": seviye_durumu(p)}):
+            for oku_ in (aram_hazirlik,) if aramda else (lambda: hazirlik(lolkoc.yukle(100), p.get("position", "")), lambda: {"seviye": seviye_durumu(p)}):
                 try:
                     self.hazir |= oku_()
                 except Exception as e:
                     bir_kez(f"maç öncesi bilgi hazırlanamadı: {type(e).__name__}: {e}")
-        self.icerik = self.hazir["hedef"], olculer(p, sn, self.hazir, self.hiz)
+        self.icerik = self.hazir["hedef"], aram_olculer(p, veri, sn, self.hazir) if aramda else olculer(p, sn, self.hazir, self.hiz)
 
     def calis(self):
         while True:

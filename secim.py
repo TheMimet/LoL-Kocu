@@ -12,9 +12,11 @@ import urllib.request
 from collections import Counter
 from ctypes import wintypes
 
+import aram
 import istemci
 import katman
 import lolkoc
+import meta
 import oneri
 import serit
 import uygulama
@@ -60,8 +62,29 @@ def uyarilar(s, rol, veri, denge):
     return sonuc
 
 
+def aram_icerik(s, veri):
+    """ARAM'da: elindeki ve değiştirebileceğin şampiyonlardan üçü; değiştirecek kimse yoksa elindekinin rün, büyü ve eşyaları"""
+    maclar = aram.yukle()
+    L = aram.adaylar(s, maclar, veri)
+    if not L:
+        return None
+    satir = [(x["anahtar"], x["ad"] + (" (sende)" if x["sende"] else ""), next(iter(x["iyi"] + x["kotu"]), "Bu şampiyon için yeterli ARAM maçı yok")) for x in L[:3]]
+    ben = next((x for x in L if x["sende"]), None)
+    if ben and ben["sayfalar"]:
+        satir.append((None, "Rün", f"{ben['sayfalar'][0]['anaRun'][0][0]} + {ben['sayfalar'][0]['yan'][0]}"))
+    if ben and ben["donanim"]["buyu"]:
+        satir.append((None, "Büyüler", " + ".join(b[0] for b in ben["donanim"]["buyu"][0][0])))
+    if ben and len(L) == 1 and ben["donanim"]["esya"]:
+        satir.append((None, "Sık bitirilen eşyalar", ", ".join(e[1] for e, _ in ben["donanim"]["esya"][:3])))
+    if h := aram.hedef(maclar):
+        satir.append((None, "Hedefin", aram.HEDEF[h]))
+    return "Seçebileceklerin" if len(L) > 1 else "Maça hazırlık", False, uyarilar(s, "", veri, oneri.hasar_dengesi({*s["takim"], s["ben"]}, meta.yukle())), satir
+
+
 def icerik(s, maclar, veri):
     """Panelde yazacaklar: (başlık, sıra sende mi, uyarılar, satırlar). Satır: (şampiyon ya da None, ad, açıklama); şampiyonlu ilk satır büyük çizilir."""
+    if s["aram"]:
+        return aram_icerik(s, veri)
     rol = rol_bul(s, maclar)
     if rol not in oneri.HAVUZ:
         return None

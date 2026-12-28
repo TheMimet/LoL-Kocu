@@ -258,6 +258,21 @@ class OyuncuArama(unittest.TestCase):
             self.assertEqual(lolkoc.yukle(9, "yeniad#kr"), [])
             self.assertEqual(lolkoc.api_topla(20), 1)
 
+    def test_aram_kaydedilir_ayri_okunur(self):
+        def riot(yol, *a):
+            if "queue=450" in yol:
+                return ["EUW1_1", "EUW1_2"]
+            if "/ids" in yol:
+                return ["EUW1_1"]
+            v = self.riot(yol, *a)
+            if "/matches/EUW1_" in yol and not yol.endswith("/timeline"):
+                v["metadata"]["matchId"] = yol.rsplit("/", 1)[1]
+                v["info"].update(mapId=12, queueId=450)
+            return v
+        with mock.patch.object(lolkoc, "istek", riot):
+            self.assertEqual(lolkoc.api_topla(20), 1)  # geçmişten tamamlanan ikinci ARAM yeni sayılmaz
+        self.assertEqual((lolkoc.yukle(9), {m["id"] for m, _ in lolkoc.kayitlar(aram=True)}), ([], {"EUW1_1", "EUW1_2"}))
+
     def test_eski_bicimli_kayit_yenilenir(self):
         with mock.patch.object(lolkoc, "istek", self.riot):
             lolkoc.api_topla(20)

@@ -155,6 +155,16 @@ def istek(yol, anahtar, bolge="europe"):
                 raise
 
 
+ARAM = 12  # Uluyan Dipsizlik'in harita numarası; ARAM maçlarını aram.py inceler
+
+
+def aram_bilgi(p):
+    """ARAM'da koridor rakibi olmadığı için dayananın ve destekleyenin katkısını da gösteren sayılar"""
+    return {"alinan": p.get("totalDamageTaken", 0) + p.get("damageSelfMitigated", 0),
+            "destek": p.get("totalHealsOnTeammates", 0) + p.get("totalDamageShieldedOnTeammates", 0), "kontrolSn": p.get("timeCCingOthers", 0),
+            "augment": [a for i in range(1, 7) if (a := p.get(f"playerAugment{i}", 0))]}
+
+
 def ek_bilgi(p):
     """Yalnızca API'de bulunan görsel bilgiler: eşyalar, sihirdar büyüleri, temel rün ve yan ağaç."""
     stil = p.get("perks", {}).get("styles", [])
@@ -182,10 +192,10 @@ def siralar(olaylar):
 
 def api_mac(mac, cizelge):
     b = mac["info"]
-    return {"id": mac["metadata"]["matchId"], "kaynak": "api", "kuyruk": b.get("queueId", -1),
+    return {"id": mac["metadata"]["matchId"], "kaynak": "api", "kuyruk": b.get("queueId", -1), "harita": b.get("mapId", 11),
             **siralar([e for kare in cizelge["info"]["frames"] for e in kare["events"]]),
             "tarih": b["gameStartTimestamp"] / 1000, "dk": b["gameDuration"] / 60,
-            "oyuncular": [dict(oyuncu(p, 1), pid=p["participantId"], **ek_bilgi(p)) for p in b["participants"]],
+            "oyuncular": [dict(oyuncu(p, 1), pid=p["participantId"], **ek_bilgi(p), **(aram_bilgi(p) if b.get("mapId") == ARAM else {})) for p in b["participants"]],
             "kareler": [{k: [f["totalGold"], f["xp"], f["minionsKilled"] + f["jungleMinionsKilled"]]
                          for k, f in kare["participantFrames"].items()}
                         for kare in cizelge["info"]["frames"]],
@@ -290,6 +300,7 @@ def mac_lp(maclar, gecmis):
     return sonuc
 
 
+ARAM_ADET = 10  # her güncellemede geçmişten kaç ARAM maçı indirilir
 ESKI_ADET = 5  # her güncellemede konumu eksik kaç eski maç yeniden indirilir; ortak sunucunun Riot sınırını doldurmasın
 
 
@@ -310,8 +321,8 @@ def api_topla(adet, kimlik=None):
         yeni = not (var and {"kuyruk", "yetenek", "yerler"} <= json.loads(hedef.read_text(encoding="utf-8")).keys())  # eski biçimli kayıt yenilenir
         if yeni:
             mac = istek(f"/lol/match/v5/matches/{mid}", anahtar, bolge)
-            # yalnızca Sihirdar Vadisi; başkasının özel maçı (sıra 0) Riot kuralı gereği gösterilmez
-            yeni = mac["info"]["mapId"] == 11 and not (kimlik and mac["info"].get("queueId") == 0)
+            # Sihirdar Vadisi ve ARAM; başkasının özel maçı (sıra 0) Riot kuralı gereği gösterilmez
+            yeni = mac["info"]["mapId"] in (11, ARAM) and not (kimlik and mac["info"].get("queueId") == 0)
             if yeni:
                 kaydet(api_mac(mac, istek(f"/lol/match/v5/matches/{mid}/timeline", anahtar, bolge)))
         ILERLEME["yapilan"] += 1
@@ -326,6 +337,9 @@ def api_topla(adet, kimlik=None):
     hepsi = istek(f"/lol/match/v5/matches/by-puuid/{puuid}/ids?count={max(adet, 100)}", anahtar, bolge)
     maclar = hepsi[:adet]
     eski = [m for m in hepsi[adet:] if (y := VERI / f"{m}.json").exists() and '"yerler"' not in y.read_text(encoding="utf-8")][:ESKI_ADET]
+    # Eski ARAM maçları azar azar tamamlanır; yeni maç sayılmazlar
+    aramlar = istek(f"/lol/match/v5/matches/by-puuid/{puuid}/ids?queue=450&count=100", anahtar, bolge)
+    eski += [m for m in aramlar if m not in maclar and not (VERI / f"{m}.json").exists()][:ARAM_ADET]
     ILERLEME["toplam"] = len(maclar) + len(eski)
     with ThreadPoolExecutor(4) as havuz:
         yeni = sum(havuz.map(indir, maclar))
@@ -883,21 +897,27 @@ def gelisim(r, kod, son=10):
     return yeni, eski, "azalıyor" if eski - yeni >= 2 else "artıyor" if yeni - eski >= 2 else "aynı"
 
 
-def yukle(adet, kimlik=None):
-    """Oyuncunun (verilmezse program sahibinin bütün hesaplarının) kayıtlı maçlarının incelemeleri, yeniden eskiye."""
+def kayitlar(kimlik=None, aram=False):
+    """Oyuncunun (verilmezse program sahibinin bütün hesaplarının) kayıtlı maçları: (maç, oyuncunun satırı)"""
     aranan = {tuple(k.lower().split("#")) for k in ([kimlik] if kimlik else hesaplar())}
     puuidler = {v["puuid"] for k, v in bilinenler().items() if tuple(k.split("#")) in aranan}  # adını değiştirenlerin eski maçları için
-    sonuc = []
     for yol in VERI.glob("*.json"):
         metin = yol.read_text(encoding="utf-8")
         kucuk = metin.lower()
+        if (f'"harita": {ARAM},' in metin) != aram:
+            continue
         if not any(ad in kucuk for ad, _ in aranan) and not any(p in metin for p in puuidler):  # başka oyuncuların maçlarını çözmeden geç
             continue
         mac = json.loads(metin)
         ben = next((p for p in mac["oyuncular"] if (p["ad"].lower(), p["etiket"].lower()) in aranan
                     or p.get("puuid") in puuidler), None)
-        if ben and ben["rol"] in HEDEF and mac["dk"] >= 10:  # remake ve özel modlar hariç
-            sonuc.append(incele(mac, ben))
+        if ben:
+            yield mac, ben
+
+
+def yukle(adet, kimlik=None):
+    """Sihirdar Vadisi maçlarının incelemeleri, yeniden eskiye."""
+    sonuc = [incele(mac, ben) for mac, ben in kayitlar(kimlik) if ben["rol"] in HEDEF and mac["dk"] >= 10]  # remake ve özel modlar hariç
     return sorted(sonuc, key=lambda r: -r["tarih"])[:adet]
 
 

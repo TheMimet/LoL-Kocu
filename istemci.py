@@ -112,6 +112,38 @@ def goster(no):
         raise Hata("İstemci seçimi kabul etmedi; şampiyonu istemciden seç.")
 
 
+def mac_gecmisi():
+    """İstemcideki hesabın son maçları, yalnız kendi satırıyla; ayrıntı mac_kaydi() ile alınır"""
+    return _istek("GET", "/lol-match-history/v1/products/lol/current-summoner/matches?begIndex=0&endIndex=49")["games"]["games"]
+
+
+def mac_kaydi(no):
+    """Bitmiş bir maçın (on oyuncusu, zaman çizelgesi); çizelgede eşya, yetenek ve hasar yoktur"""
+    return _istek("GET", f"/lol-match-history/v1/games/{no}"), _istek("GET", f"/lol-match-history/v1/game-timelines/{no}")
+
+
+def augmentler():
+    """{numara: istemcinin dilindeki ad}; liste okunamazsa boş"""
+    try:
+        return {a["id"]: a["nameTRA"] for a in _istek("GET", "/lol-game-data/assets/v1/cherry-augments.json") if a.get("nameTRA")}
+    except (Hata, KeyError, TypeError, ValueError):
+        return {}
+
+
+def _aram(s):
+    """ARAM seçiminde (sıra numarası, değiştirilebilecek şampiyonlar: yedek kulübesi ve başta sunulan kartlar); başka haritada (0, [])"""
+    sira = (_istek("GET", "/lol-gameflow/v1/session").get("gameData") or {}).get("queue") or {}
+    if sira.get("mapId") != lolkoc.ARAM:
+        return 0, []
+    yedek = [b["championId"] for b in s.get("benchChampions") or []]
+    if _sira(s):  # kartlardan biri kilitlenene kadar
+        try:
+            yedek += _istek("GET", "/lol-lobby-team-builder/champ-select/v1/subset-champion-list") or []
+        except Hata:  # kart sunulmayan mod
+            pass
+    return sira.get("id", 0), [n for n in dict.fromkeys(yedek) if n > 0]
+
+
 def secim():
     """Şampiyon seçimindeki rol ve şampiyon numaraları; seçim ekranı açık değilse None."""
     try:
@@ -123,6 +155,10 @@ def secim():
         return None
     ben = next((o for o in s["myTeam"] if o["cellId"] == s["localPlayerCellId"]), {})
     yasak, sec = _yasak(s), _sira(s)
+    try:
+        aram, yedek = (0, []) if ben.get("assignedPosition") else _aram(s)
+    except Hata:
+        aram, yedek = 0, []
     return {"rol": ben.get("assignedPosition", "").upper(), "ben": ben.get("championId", 0) or ben.get("championPickIntent", 0),
             "secebilir": sec is not None, "yasakta": yasak is not None,
             # sıra gerçekten oyuncuda mı; seçim başlarken hamleler listede durur ama henüz sırası gelmemiştir
@@ -133,7 +169,7 @@ def secim():
             "niyet": [n for o in s["myTeam"] if o is not ben and (n := o.get("championPickIntent", 0)) > 0],
             "rakipler": [o["championId"] for o in s["theirTeam"] if o.get("championId", 0) > 0],
             "takim": [o["championId"] for o in s["myTeam"] if o is not ben and o.get("championId", 0) > 0],
-            "kapali": _kapali(s), "sende": sende}
+            "kapali": _kapali(s), "sende": sende, "aram": aram, "yedek": yedek}
 
 
 def aktar(ana, yan, runler):

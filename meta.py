@@ -1,10 +1,10 @@
 """Güncel yamanın rün ve eşleşme istatistikleri, üst liglerin Tek/Çift maçlarından.
 
-  py meta.py topla 60    60 dakika maç toplar (meta_ham.jsonl), sonra özeti yazar
+  py meta.py topla 60    60 dakika maç toplar (meta_ham.jsonl, ARAM için aram_ham.jsonl), sonra özeti yazar
   py meta.py ozet        yalnızca özeti (meta.json) yeniden yazar
 
 Riot'un istek sınırı bölge başınadır: Kore ve Kuzey Amerika'dan toplandığı için programın kullandığı
-Avrupa sınırına dokunmaz. Oyuncu kimliği saklanmaz. Program özeti kurulumla alır, sonra depodaki yenisini indirir.
+Avrupa sınırına dokunmaz. ARAM maçları için de Güneydoğu Asya'nın ayrı sınırı kullanılır. Oyuncu kimliği saklanmaz. Program özeti kurulumla alır, sonra depodaki yenisini indirir.
 Depodaki özeti her gün .github/workflows/meta.yml yeniler.
 """
 import itertools
@@ -22,8 +22,9 @@ from concurrent.futures import ThreadPoolExecutor
 
 import lolkoc
 
-HAM, OZET = lolkoc.KOK / "meta_ham.jsonl", lolkoc.KOK / "meta.json"
+HAM, OZET, ARAM_HAM = lolkoc.KOK / "meta_ham.jsonl", lolkoc.KOK / "meta.json", lolkoc.KOK / "aram_ham.jsonl"
 YERLER = (("kr", "asia"), ("na1", "americas"))
+ARAM_YERI, ARAM_KUYRUK = ("sg2", "sea"), 450
 ARALIK = 1.25  # saniye; sınır 120 saniyede 100 istek
 ADRES = "https://raw.githubusercontent.com/TheMimet/LoL-Kocu/main/meta.json"
 EN_AZ_SAYFA, EN_AZ_ESLESME = 10, 20
@@ -35,6 +36,7 @@ EN_AZ_ADIM = 15  # eşya yolunun bir adımı için maç
 EN_AZ_TARAF = 20  # büyü ve fiziksel ağırlıklı rakiplerin her birine karşı maç
 TOTEM = {3340, 3363, 3364, 2055}
 EN_AZ_YAMA = 1500  # yeni yamaya bu kadar maç birikince geçilir
+EN_AZ_ARAM = 2500  # ARAM'da roller olmadığı için şampiyon başına maç daha çoktur, ama ortalamalar yama başında oynamasın
 EN_AZ_SEVIYE = 40  # bir seviye dilimini gören maç
 CIZELGE_PAYI = 1 / 3  # her maçın çizelgesi ayrı bir istek; yetenek ve alış sırası için bu kadarı yeter
 DONUSEN = {3042: 3004, 3040: 3003, 3121: 3119}  # maçta kendiliğinden dönüşen eşya -> satın alınan hali
@@ -68,11 +70,11 @@ def indir():
         lolkoc.yaz("meta.json", yeni)
 
 
-def ayikla(mac):
+def ayikla(mac, kuyruk=420):
     """Maçtan yalnızca gerekenler: [şampiyon, rol, kazandı, [ana ağaç, 4 rün], [yan ağaç, 2 rün], [3 parça], [eşyalar], [büyüler]] x10
-    ve yasaklananlar; geçersizse None"""
-    b = mac["info"]
-    if b.get("queueId") != 420 or b["gameDuration"] < 600:
+    ve yasaklananlar; ARAM'da rol boştur, h: kişi başına [hasar, ölüm]. Geçersizse None"""
+    b, aram = mac["info"], kuyruk == ARAM_KUYRUK
+    if b.get("queueId") != kuyruk or b["gameDuration"] < (360 if aram else 600):
         return None
     kisiler = []
     for p in b["participants"]:
@@ -81,9 +83,10 @@ def ayikla(mac):
         kisiler.append([p["championId"], p["teamPosition"], int(p["win"]), [ana["style"], *(x["perk"] for x in ana["selections"])],
                         [yan["style"], *sorted(x["perk"] for x in yan["selections"])], [s["offense"], s["flex"], s["defense"]],
                         sorted({p[f"item{i}"] for i in range(6)} | {p.get("roleBoundItem", 0)}), sorted((p["summoner1Id"], p["summoner2Id"]))])
-    if sorted(k[1] for k in kisiler) != sorted([*lolkoc.ROL] * 2):
+    if len(kisiler) != 10 or not aram and sorted(k[1] for k in kisiler) != sorted([*lolkoc.ROL] * 2):
         return None
-    return {"id": mac["metadata"]["matchId"], "yama": ".".join(b["gameVersion"].split(".")[:2]), "sure": b["gameDuration"] // 60, "k": kisiler,
+    return {**({"h": [[p["totalDamageDealtToChampions"], p["deaths"]] for p in b["participants"]]} if aram else {}),
+            "id": mac["metadata"]["matchId"], "yama": ".".join(b["gameVersion"].split(".")[:2]), "sure": b["gameDuration"] // 60, "k": kisiler,
             "yasak": sorted({y["championId"] for t in b["teams"] for y in t["bans"]} - {-1})}
 
 
@@ -110,7 +113,7 @@ def seviye_farklari(kareler, k):
 
 def cizelge_ozeti(cizelge, kisiler):
     """z: kişi başına [yetenek sırası, [ilk alışveriş], [sonra alınanlar, ilk alınışına göre], [fiziksel, büyü, gerçek hasar]]
-    f: mavi takımın dakika başındaki altın farkı, s: seviye_farklari()
+    f: mavi takımın dakika başındaki altın farkı, s: seviye_farklari(); ARAM'da rol rakibi olmadığı için yalnız z
     kisiler: ayikla()'daki on kişi"""
     kareler = cizelge["info"]["frames"]
     sira = lolkoc.siralar([e for kare in kareler for e in kare["events"]])
@@ -119,17 +122,20 @@ def cizelge_ozeti(cizelge, kisiler):
         alinan, hasar = sira["alisveris"].get(k, []), kareler[-1]["participantFrames"][k]["damageStats"]
         sonuc.append([sira["yetenek"].get(k, ""), sorted(e for dk, e in alinan if dk < 1.5), list(dict.fromkeys(e for dk, e in alinan if dk >= 1.5)),
                       [hasar[f"{tur}DamageDoneToChampions"] for tur in ("physical", "magic", "true")]])
+    if not kisiler[0][1]:
+        return {"z": sonuc}
     altin = lambda kare, takim: sum(kare["participantFrames"][str(k)]["totalGold"] for k in takim)
     return {"z": sonuc, "f": [altin(k, range(1, 6)) - altin(k, range(6, 11)) for k in kareler],
             "s": seviye_farklari([kare["participantFrames"] for kare in kareler], kisiler)}
 
 
 def topla(dakika):
+    import aram  # o da bu modülü kullanır
     anahtar = os.environ.get("RIOT_API_KEY") or lolkoc.ayarlar()["RIOT_API_KEY"]
-    var = {json.loads(x)["id"] for x in HAM.read_text(encoding="utf-8").splitlines()} if HAM.exists() else set()
+    var = {json.loads(x)["id"] for ham in (HAM, ARAM_HAM) if ham.exists() for x in ham.read_text(encoding="utf-8").splitlines()}
     bitis = time.time() + dakika * 60
 
-    def bolge(sunucu, kita):
+    def bolge(sunucu, kita, kuyruk, ham):
         def al(yol, yer):
             t = time.time()
             try:
@@ -142,23 +148,31 @@ def topla(dakika):
         for lig in ("challenger", "grandmaster", "master"):
             oyuncular += [e["puuid"] for e in (al(f"/lol/league/v4/{lig}leagues/by-queue/RANKED_SOLO_5x5", sunucu) or {}).get("entries", [])]
         random.shuffle(oyuncular)
-        for puuid in oyuncular:
-            for no in al(f"/lol/match/v5/matches/by-puuid/{puuid}/ids?queue=420&startTime={int(time.time()) - 14 * 86400}&count=20", kita) or []:
+        bakilan = set()
+        for puuid in oyuncular:  # ARAM'da, bulunan maçların oyuncuları da listeye eklenir: lig oyuncularının çoğu ARAM oynamaz
+            if puuid in bakilan:
+                continue
+            bakilan.add(puuid)
+            for no in al(f"/lol/match/v5/matches/by-puuid/{puuid}/ids?queue={kuyruk}&startTime={int(time.time()) - 14 * 86400}&count=20", kita) or []:
                 if time.time() > bitis:
                     return
                 if no in var:
                     continue
                 var.add(no)
-                m = al(f"/lol/match/v5/matches/{no}", kita)
-                m = m and ayikla(m)
+                tam = al(f"/lol/match/v5/matches/{no}", kita)
+                m = tam and ayikla(tam, kuyruk)
                 if m:
+                    if kuyruk == ARAM_KUYRUK:
+                        oyuncular += random.sample([p["puuid"] for p in tam["info"]["participants"]], 2)
                     if random.random() < CIZELGE_PAYI and (c := al(f"/lol/match/v5/matches/{no}/timeline", kita)):
                         m |= cizelge_ozeti(c, m["k"])
-                    with KIRILIM, HAM.open("a", encoding="utf-8") as f:
+                        if kuyruk == ARAM_KUYRUK:
+                            m["e"] = aram.kodlar(lolkoc.api_mac(tam, c))
+                    with KIRILIM, ham.open("a", encoding="utf-8") as f:
                         f.write(json.dumps(m, separators=(",", ":")) + "\n")
 
     with ThreadPoolExecutor() as havuz:
-        list(havuz.map(lambda y: bolge(*y), YERLER))  # anahtar reddedilirse hata burada yükselir
+        list(havuz.map(lambda y: bolge(*y), [*((*y, 420, HAM) for y in YERLER), (*ARAM_YERI, ARAM_KUYRUK, ARAM_HAM)]))  # anahtar reddedilirse hata burada yükselir
 
 
 def esya_turleri(esyalar):
@@ -205,8 +219,8 @@ def oynanis(kayitlar, turler):
     return {"n": len(kayitlar), "yetenek": [oncelik, kac, len(yetenek), ornek], "ilk": [list(ilk), ilk_kac], "yol": secenek[0] if secenek else [], "yollar": secenek, "hasar": [round(h / (sum(hasar) or 1), 3) for h in hasar]}
 
 
-def ozetle(maclar, no, turler=None):
-    """no: {şampiyon numarası: anahtar}, turler: esya_turleri(). Rol ve şampiyon başına kazanma, rün sayfaları,
+def ozetle(maclar, no, turler=None, adlar=tuple(lolkoc.ROL)):
+    """no: {şampiyon numarası: anahtar}, turler: esya_turleri(), adlar: roller. Rol ve şampiyon başına kazanma, rün sayfaları,
     koridor eşleşmeleri ve [maç, en sık eşyalar, çizmeler, büyüler]. Eşyanın kazanma oranı yazılmaz: önde olan daha çok eşya bitirir."""
     donanim, cizelge = defaultdict(lambda: [0, Counter(), Counter(), Counter()]), defaultdict(list)
     sampiyon, sayfa, esles = defaultdict(lambda: [0, 0]), {}, defaultdict(lambda: [0, 0])
@@ -233,7 +247,7 @@ def ozetle(maclar, no, turler=None):
                     for asil, tur in {turler[e] for e in ek[0] if e in (turler or {})}:
                         d[1 if tur == "esya" else 2][asil] += 1
                     d[3][tuple(ek[1])] += 1
-    roller = {r: {} for r in lolkoc.ROL}
+    roller = {r: {} for r in adlar}
     for (rol, ad), (n, g) in sampiyon.items():
         if n < EN_AZ_SAYFA:
             continue
@@ -250,6 +264,43 @@ def ozetle(maclar, no, turler=None):
         if n >= EN_AZ_ESLESME and ad in roller[rol]:
             roller[rol][ad]["rakip"][rakip] = [n, g]
     return roller
+
+
+def aram_hatalari(maclar, no, sampiyon):
+    """{hata: [yapan oyuncu, galibiyeti, yapmayan oyuncu, galibiyeti]}. e: çizelgeli maçlarda aram.kodlar(); düşük hasar burada, ortalamalar belli olunca bulunur"""
+    import aram
+    sonuc = {k: [0, 0, 0, 0] for k in aram.COZUM}
+
+    def say(kod, var, g):
+        s = sonuc[kod]
+        s[0 if var else 2] += 1
+        s[1 if var else 3] += g
+
+    orta = {k: v["dk"][0] for k, v in sampiyon.items() if v["n"] >= aram.EN_AZ_ORAN}
+    for m in maclar:
+        for k, kodlar in zip(m["k"], m.get("e", ())):
+            for kod in sonuc.keys() - {"hasar"}:
+                say(kod, kod in kodlar, k[2])
+        bek = [orta.get(no.get(str(k[0]))) for k in m["k"]]
+        if all(bek):
+            toplam = sum(h for h, _ in m["h"])
+            for k, (hasar, _), b in zip(m["k"], m["h"], bek):
+                say("hasar", hasar < aram.AZ_HASAR * toplam * b / sum(bek), k[2])
+    return {k: v for k, v in sonuc.items() if v[0]}
+
+
+def aram_ozetle(maclar, no, turler):
+    """{şampiyon: {"n", "g", "sayfa", "donanim", "oynanis", "dk": [dakikada hasar, maç başına ölüm]}}"""
+    sonuc, h = ozetle(maclar, no, turler, ("",))[""], defaultdict(lambda: [0, 0, 0, 0])
+    for m in maclar:
+        for k, (hasar, olum) in zip(m["k"], m["h"]):
+            for i, x in enumerate((1, m["sure"] + .5, hasar, olum)):  # süre tam dakikaya indirilmiştir
+                h[no.get(str(k[0]))][i] += x
+    for ad, v in sonuc.items():
+        v.pop("rakip")  # ARAM'da koridor eşleşmesi yoktur
+        n, sure, hasar, olum = h[ad]
+        v["dk"] = [round(hasar / sure), round(olum / n, 1)]
+    return sonuc
 
 
 def oran_hata(L):
@@ -372,32 +423,47 @@ def ikililer(maclar, no):
     return [[*k, n, g] for k, (n, g) in sayac.items() if n >= EN_AZ_IKILI and k[1] and k[3]]
 
 
-def yama_sec(maclar):
+def yama_sec(maclar, en_az=None):
     """(özetlenecek yama, saklanacak yamalar): yeterli maçı olan en yeni yama, hiçbirinde yoksa en çok maçı olan"""
     say = Counter(m["yama"] for m in maclar)
     sirali = sorted(say, key=lambda y: [*map(int, y.split("."))], reverse=True)
-    secili = next((y for y in sirali if say[y] >= EN_AZ_YAMA), max(sirali, key=say.get))
+    secili = next((y for y in sirali if say[y] >= (en_az or EN_AZ_YAMA)), max(sirali, key=say.get))
     return secili, sirali[:sirali.index(secili) + 1]
+
+
+def ham_oku(ham, en_az):
+    """(özetlenecek yama, onun maçları); biten yamaların maçlarını dosyadan siler"""
+    maclar = [json.loads(x) for x in ham.read_text(encoding="utf-8").splitlines()] if ham.exists() else []
+    if not maclar:
+        return "", []
+    yama, sakla = yama_sec(maclar, en_az)
+    print(ham.name, dict(Counter(m["yama"] for m in maclar)), "seçilen yama:", yama)
+    if len(sakla) < len({m["yama"] for m in maclar}):
+        gecici = ham.with_suffix(".tmp")
+        gecici.write_text("".join(json.dumps(m, separators=(",", ":")) + "\n" for m in maclar if m["yama"] in sakla), encoding="utf-8")
+        gecici.replace(ham)
+    return yama, [m for m in maclar if m["yama"] == yama]
 
 
 def ozet():
     import oneri
-    maclar = [json.loads(x) for x in HAM.read_text(encoding="utf-8").splitlines()]
-    yama, sakla = yama_sec(maclar)
-    secili = [m for m in maclar if m["yama"] == yama]
-    print("Eldeki maçlar:", dict(Counter(m["yama"] for m in maclar)), "seçilen yama:", yama)
-    if len(sakla) < len({m["yama"] for m in maclar}):  # biten yamaların maçları artık gerekmiyor
-        gecici = HAM.with_suffix(".tmp")
-        gecici.write_text("".join(json.dumps(m, separators=(",", ":")) + "\n" for m in maclar if m["yama"] in sakla), encoding="utf-8")
-        gecici.replace(HAM)
+    (yama, secili), (aram_yama, aramlar) = ham_oku(HAM, EN_AZ_YAMA), ham_oku(ARAM_HAM, EN_AZ_ARAM)
     eski = yukle()
     sira = lambda y, mac: ([*map(int, y.split("."))] if y else [], mac)
-    if sira(yama, len(secili)) <= sira(eski["yama"], eski["mac"]):
+    yeni = lambda y, L, v: sira(y, len(L)) > sira(v.get("yama", ""), v.get("mac", 0))
+    aram, vadi_yeni = eski.get("aram"), yeni(yama, secili, eski)
+    aram_yeni = yeni(aram_yama, aramlar, aram or {})
+    if not vadi_yeni and not aram_yeni:
         return print(f"Eldeki özet daha zengin ({eski['yama']}, {eski['mac']} maç), değiştirilmedi")
     oyun = oneri.oyun_verisi(yenile=True)
     turler = esya_turleri(oneri._al(f"/cdn/{oyun['yama']}/data/tr_TR/item.json")["data"])
+    if aram_yeni:
+        aram = {"yama": aram_yama, "mac": len(aramlar), "sampiyon": (s := aram_ozetle(aramlar, oyun["no"], turler)), "hata": aram_hatalari(aramlar, oyun["no"], s)}
+    if not vadi_yeni:
+        OZET.write_text(json.dumps({**eski, "tarih": time.strftime("%Y-%m-%d"), "aram": aram}, separators=(",", ":")), encoding="utf-8")
+        return print("Yalnız ARAM özeti yenilendi:", aram_yama, len(aramlar), "maç")
     hasar = hasarlar(secili, oyun["no"])
-    veri = {"yama": yama, "mac": len(secili), "tarih": time.strftime("%Y-%m-%d"), "roller": ozetle(secili, oyun["no"], turler), **yasaklar(secili, oyun["no"]), "sans": sans_katsayilari(secili) or eski.get("sans"), "ikili": ikililer(secili, oyun["no"]), "hasar": hasar, "tercih": tercihler(secili, oyun["no"], turler, hasar), "seviye": seviye_gucu(secili, oyun["no"])}
+    veri = {"yama": yama, "mac": len(secili), "tarih": time.strftime("%Y-%m-%d"), "roller": ozetle(secili, oyun["no"], turler), **yasaklar(secili, oyun["no"]), "sans": sans_katsayilari(secili) or eski.get("sans"), "ikili": ikililer(secili, oyun["no"]), "hasar": hasar, "tercih": tercihler(secili, oyun["no"], turler, hasar), "seviye": seviye_gucu(secili, oyun["no"]), **({"aram": aram} if aram else {})}
     OZET.write_text(json.dumps(veri, separators=(",", ":")), encoding="utf-8")
     print("Özet yazıldı:", yama, len(secili), "maç,", OZET.stat().st_size, "bayt")
 

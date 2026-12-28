@@ -55,6 +55,12 @@ On oyuncunun ligi, ustalığı, büyüleri ve temel rünü tek sayfada. Daha ön
 
 İstersen bu bilgiler yükleme ekranında kartların üstünde de görünür. Oyun içindeyken köşede küçük bir panel hedefini, CS hızını, ölüm sayını ve şampiyonunun o seviyede güçlü mü zayıf mı olduğunu gösterir. CS ve ölüm sayının yanında, kendi maçlarının aynı dakikasındaki ortalaman yazar.
 
+### ARAM ve ARAM: Kargaşa
+
+ARAM'ın kendi sayfası var; oradaki maçlar Sihirdar Vadisi analizine karışmaz. Koridor ve rol olmadığı için hasarın, **oynadığın şampiyondan o maçta beklenenle** kıyaslanır: tank oynarken az vurmak hata sayılmaz. Dövüşte ilk ölen olmak, takım eksikken ölmek ve ölümün ardından kule kaybetmek gibi ARAM'a özgü hataların kaç maçında olduğu da burada.
+
+ARAM seçiminde elindeki ve alabileceğin şampiyonlar, ARAM kazanma oranına, kendi sonuçlarına ve takımının eksiğine göre sıralanır; ARAM'daki rünler ve eşyalar da yanındadır. Kargaşa maçlarını Riot yayımlamadığı için program onları bilgisayarındaki LoL istemcisinin maç geçmişinden okur. Riot kuralı gereği augmentlerin kazanma oranı gösterilmez.
+
 ### Maçtan sonra: bu maçın dersi
 
 Her maç rakibine göre 0 ile 10 arasında bir not alır.
