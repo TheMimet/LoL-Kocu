@@ -25,8 +25,7 @@ jobs:
           RIOT_API_KEY: ${{ secrets.RIOT_API_KEY }}
           DAKIKA: ${{ inputs.dakika || '60' }}
         run: python -u aram_dene.py "$DAKIKA"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/cache/save@v4
         with:
-          name: aram-ham
           path: aram_ham.jsonl.gz
-          retention-days: 2
+          key: aram-dene-${{ github.run_id }}
