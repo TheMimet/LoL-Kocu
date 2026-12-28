@@ -95,8 +95,17 @@ class SeritTesti(unittest.TestCase):
 
     def test_izleyici_baska_haritada_gorunmez(self):
         i = serit.Izleyici()
-        i.adim(veri(oyuncu(60, 1), harita=12))
+        i.adim(veri(oyuncu(60, 1), harita=30))
         self.assertEqual((i.icerik, i.basladi), (None, True))  # yükleme ekranı bilgisi yine de kapanır
+
+    def test_aram_seridi(self):
+        k = lambda o, d, a, ad="x": {**oyuncu(20, d, ""), "riotId": ad, "team": "ORDER", "scores": {"kills": o, "deaths": d, "assists": a, "creepScore": 20}}
+        v = {**veri(k(1, 6, 2, "Ben#TR1"), harita=12)}
+        v["allPlayers"] += [k(9, 3, 6), {**k(30, 0, 0), "team": "CHAOS"}]
+        with mock.patch.object(serit, "aram_hazirlik", return_value={"hedef": "Uzun yaşa", "olum": [dk / 2 for dk in range(20)]}):
+            i = serit.Izleyici()
+            i.adim(v)
+        self.assertEqual(i.icerik, ("Uzun yaşa", [("Ölüm", "6", "galibiyette 5,0", serit.KOTU), ("Katılım", "%30", "takımın %90", serit.KOTU)]))
 
     def test_seviye(self):
         ben = lambda sv, ad="FiddleSticks", rol="JUNGLE": {**oyuncu(0, rol=rol), "level": sv, "rawChampionName": f"game_character_displayname_{ad}"}

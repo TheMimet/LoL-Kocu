@@ -76,7 +76,7 @@ class Secim(unittest.TestCase):
                   "theirTeam": [{"cellId": 5, "championId": 7}, {"cellId": 6, "championId": 0}]}
         with mock.patch.object(istemci, "_istek", side_effect=["ChampSelect", oturum, [5, 7]]):
             self.assertEqual(istemci.secim(), {"rol": "JUNGLE", "ben": 0, "secebilir": False, "rakipler": [7], "takim": [5], "kapali": [10, 11, 5, 7], "sende": [5, 7], "yasakta": False, "niyet": [], "sira": "",
-                                                 "yasaklanan": 0, "yasakVar": False, "buyuler": [0, 0]})
+                                                 "yasaklanan": 0, "yasakVar": False, "buyuler": [0, 0], "aram": 0, "yedek": []})
 
     def test_dereceli_yasaklar_hamlelerden_okunur(self):
         # 23.12.2026'daki gerçek dereceli seçimin biçimi: "bans" boş, rakip Teemo'yu (17) yasaklamış

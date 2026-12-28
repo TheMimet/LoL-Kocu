@@ -112,11 +112,14 @@ class SunucuTesti(unittest.TestCase):
         with mock.patch.object(uygulama.istemci, "secim", return_value=None):
             self.assertEqual(self.iste("GET", "/api/secim"), (200, None))
         s = {"rol": "TOP", "ben": 54, "rakipler": [98], "kapali": [106, 999999], "sende": [], "takim": [], "niyet": [54], "secebilir": True, "yasakta": True, "sira": "yasak",
-             "yasaklanan": 106, "yasakVar": True, "buyuler": [4, 12]}
+             "yasaklanan": 106, "yasakVar": True, "buyuler": [4, 12], "aram": 0, "yedek": []}
         with mock.patch.object(uygulama.istemci, "secim", return_value=s):
             self.assertEqual(self.iste("GET", "/api/secim")[1],
                              {"rol": "TOP", "ben": "Malphite", "rakipler": ["Shen"], "rakip": "Shen", "kapali": ["Volibear"], "secebilir": True, "takim": [], "yasakta": True, "niyet": ["Malphite"],
-                              "sira": "yasak", "yasaklanan": "Volibear", "yasakVar": True, "buyuler": [4, 12]})
+                              "sira": "yasak", "yasaklanan": "Volibear", "yasakVar": True, "buyuler": [4, 12], "aram": 0, "yedek": []})
+        with mock.patch.object(uygulama.istemci, "secim", return_value={**s, "rol": "", "kapali": [], "aram": 2400, "yedek": [98]}):
+            v = self.iste("GET", "/api/secim")[1]
+        self.assertEqual((v["sira"], v["denge"], {x["anahtar"] for x in v["adaylar"]}), ("ARAM: Kargaşa", None, {"Malphite", "Shen"}))
         with mock.patch.object(uygulama.istemci, "secim", return_value={**s, "sende": [54, 106]}):  # Shen (98) onda yok
             self.assertEqual(self.iste("GET", "/api/secim")[1]["kapali"], ["Shen", "Volibear"])
         v = self.iste("GET", "/api/oneri?rol=TOP&rakip=Shen&kapali=Volibear&ben=Teemo")[1]

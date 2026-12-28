@@ -5,6 +5,7 @@ import threading
 import urllib.error
 from concurrent.futures import ThreadPoolExecutor
 
+import aram
 import istemci
 import lolkoc
 import oneri
@@ -65,7 +66,7 @@ def mac(kimlik=None):
         if e.code == 404:
             return None
         raise
-    maclar = lolkoc.yukle(100, kimlik)
+    maclar = lolkoc.yukle(100, kimlik) + aram.yukle(100, kimlik)
 
     def kisi(p):
         gizli = not p.get("puuid")

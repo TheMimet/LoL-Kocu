@@ -11,6 +11,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import aram
 import canli
 import ders
 import kayip
@@ -43,7 +44,7 @@ def kod_ani():
 
 SURUM = kod_ani()
 SIRA = {420: "Dereceli Tek/Çift", 440: "Dereceli Esnek", 400: "Normal", 430: "Normal", 480: "Hızlı oyun", 490: "Hızlı oyun",
-        700: "Clash", 0: "Özel maç"}
+        700: "Clash", 0: "Özel maç", **aram.SIRA}
 SARF = {2003, 2055, 2138, 2139, 2140, 3340, 3363, 3364}  # iksir ve totemler alışveriş sırasını kalabalıklaştırır
 KUME = dict(zip(lolkoc.LIG, ("Demir", "Bronz", "Gümüş", "Altın", "Platin", "Zümrüt", "Elmas", "Ustalık", "Üstatlık", "Şampiyonluk")))
 
@@ -123,7 +124,7 @@ def durum(rol="", kimlik=""):
             "aranan": [v["kimlik"] for v in bilinen.values()][:20], "kiyasMac": len(cift), "olcumler": olcumler, "roller": roller,
             "oncelikler": [[*lolkoc.COZUM[k], a, b, lolkoc.gelisim(cift, k), var, yok] for k, a, b, var, yok in lolkoc.oncelikler(cift)],
             "rolSecenek": [[k, v] for k, v in lolkoc.ROL.items() if any(r["ben"]["rol"] == k for r in tum)],
-            "maclar": maclar, "kayip": kayip.analiz(sonuc, katsayi),
+            "maclar": maclar, "aram": aram.sayfa(aram.yukle(100, kimlik or sahip), veri, bul, kisi), "kayip": kayip.analiz(sonuc, katsayi),
             "ligHata": {**lig_verisi.sayfa(sonuc, rol, next((l["kod"] for l in lig), "")), "ad": KUME}}
 
 
@@ -185,7 +186,7 @@ def secim_adlari(s, no):
     adlar = lambda L: [ad(n) for n in L if ad(n)]
     rol, rakipler = s["rol"] if s["rol"] in lolkoc.ROL else "", adlar(s["rakipler"])
     return {"rol": rol, "ben": ad(s["ben"]), "secebilir": s["secebilir"], "yasakta": s["yasakta"], "sira": s["sira"], "yasaklanan": ad(s["yasaklanan"]),
-            "yasakVar": s["yasakVar"], "buyuler": s["buyuler"], "niyet": adlar(s["niyet"]), "rakipler": rakipler,
+            "aram": s["aram"], "yedek": adlar(s["yedek"]), "yasakVar": s["yasakVar"], "buyuler": s["buyuler"], "niyet": adlar(s["niyet"]), "rakipler": rakipler,
             "rakip": oneri.rakip_tahmin(s["rol"], rakipler), "takim": adlar(s["takim"]),
             # sende boşsa istemci listeyi henüz hazırlamamıştır
             "kapali": sorted({ad(n) for n in s["kapali"]} - {""} | ({k for n, k in no.items() if int(n) not in s["sende"]} if s["sende"] else set()))}
@@ -246,6 +247,14 @@ def hesap_durumu():
     if not k or not a.get("RIOT_ID") or k.lower() in a.get("HESAP_DEGIL", "").lower().split("|"):
         return {"acik": k, "durum": "yok"}
     return {"acik": k, "durum": "benim" if k.lower() in [x.lower() for x in lolkoc.hesaplar()] else "sor"}
+
+
+def kargasa_topla():
+    """İstemciden okunan maçlar; istemci kapalıysa ya da yanıtı değiştiyse Riot'tan inenlerle devam edilir"""
+    try:
+        return aram.topla()
+    except (lolkoc.Hata, KeyError, TypeError, ValueError):
+        return 0
 
 
 def mesgul():
@@ -323,8 +332,9 @@ class Istek(BaseHTTPRequestHandler):
         elif u.path == "/api/hesap":
             self.yanit(200, {**hesap_durumu(), "gorunmez": (s := serit_durumu())["acik"] and s["tamEkran"]})
         elif u.path == "/api/secim":
-            s = istemci.secim()
-            self.yanit(200, s and secim_adlari(s, oyun_verisi()["no"]))
+            s, veri = istemci.secim(), oyun_verisi()
+            s = s and secim_adlari(s, veri["no"])
+            self.yanit(200, s and ({**s, "adaylar": aram.adaylar(s, aram.yukle(), veri), "sira": SIRA.get(s["aram"], "ARAM"), "denge": oneri.hasar_dengesi({*s["takim"], s["ben"]}, meta.yukle())} if s["aram"] else s))
         elif u.path == "/api/canli":
             try:
                 self.yanit(200, canli_mac(canli.simdi()))
@@ -332,6 +342,12 @@ class Istek(BaseHTTPRequestHandler):
                 self.yanit(502, {"hata": f"Canlı maç bilgisi alınamadı: {e}"})
         elif u.path == "/api/oneri":
             self.oneri({k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()})
+        elif u.path == "/api/aram":  # ARAM listesinde açılan şampiyonun rünü, eşyaları ve yetenek sırası
+            q, veri = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}, oyun_verisi()
+            if q.get("sampiyon") not in veri["sampiyon"]:
+                return self.yanit(400, {"hata": "Bu şampiyon tanınmıyor."})
+            s = {"ben": q["sampiyon"], "yedek": [], "rakipler": [], "takim": [], "aram": 450}
+            self.yanit(200, aram.adaylar(s, aram.yukle(100, kimlik(q.get("oyuncu"))), veri)[0])
         elif u.path == "/api/meta":
             self.oneri({k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}, meta_sayfasi=True)
         else:
@@ -372,7 +388,7 @@ class Istek(BaseHTTPRequestHandler):
                         pass
                     if not aranan:
                         lolkoc.replay_topla()
-                    yeni = lolkoc.api_topla(20, aranan)
+                    yeni = lolkoc.api_topla(20, aranan) + (0 if aranan else kargasa_topla())
                     # az önce aranan oyuncu listenin başında, Riot'taki yazımıyla durur
                     self.yanit(200, {"yeni": yeni, "oyuncu": next(iter(lolkoc.bilinenler().values()))["kimlik"] if aranan else ""})
                 finally:
