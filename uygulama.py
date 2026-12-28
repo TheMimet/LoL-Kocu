@@ -179,9 +179,22 @@ def canli_mac(m):
     return {**m, "kisiler": kisiler, "sira": SIRA.get(m["kuyruk"], "Diğer")}
 
 
+def secim_adlari(s, no):
+    """istemci.secim() sonucunun şampiyon numaraları yerine adlarıyla yazılmış hali; no: numara -> ad"""
+    ad = lambda n: no.get(str(n), "")
+    adlar = lambda L: [ad(n) for n in L if ad(n)]
+    rol, rakipler = s["rol"] if s["rol"] in lolkoc.ROL else "", adlar(s["rakipler"])
+    return {"rol": rol, "ben": ad(s["ben"]), "secebilir": s["secebilir"], "yasakta": s["yasakta"], "sira": s["sira"], "yasaklanan": ad(s["yasaklanan"]),
+            "yasakVar": s["yasakVar"], "buyuler": s["buyuler"], "niyet": adlar(s["niyet"]), "rakipler": rakipler,
+            "rakip": oneri.rakip_tahmin(s["rol"], rakipler), "takim": adlar(s["takim"]),
+            # sende boşsa istemci listeyi henüz hazırlamamıştır
+            "kapali": sorted({ad(n) for n in s["kapali"]} - {""} | ({k for n, k in no.items() if int(n) not in s["sende"]} if s["sende"] else set()))}
+
+
 def serit_durumu():
-    import serit  # serit de bu modülü kullanır
-    return {"acik": serit.acik(), "tamEkran": serit.tam_ekran()}
+    import secim  # ikisi de bu modülü kullanır
+    import serit
+    return {"acik": serit.acik(), "tamEkran": serit.tam_ekran(), "secim": secim.acik()}
 
 
 def notlar():
@@ -310,14 +323,8 @@ class Istek(BaseHTTPRequestHandler):
         elif u.path == "/api/hesap":
             self.yanit(200, {**hesap_durumu(), "gorunmez": (s := serit_durumu())["acik"] and s["tamEkran"]})
         elif u.path == "/api/secim":
-            s, no = istemci.secim(), oyun_verisi()["no"]
-            ad = lambda n: no.get(str(n), "")
-            self.yanit(200, s and {"rol": s["rol"] if s["rol"] in lolkoc.ROL else "", "ben": ad(s["ben"]), "secebilir": s.get("secebilir", False), "yasakta": s.get("yasakta", False), "niyet": [ad(n) for n in s.get("niyet", []) if ad(n)],
-                                   "rakipler": (r := [ad(n) for n in s["rakipler"] if ad(n)]),
-                                   "rakip": oneri.rakip_tahmin(s["rol"], r), "takim": [ad(n) for n in s.get("takim", []) if ad(n)],
-                                   # sende boşsa istemci listeyi henüz hazırlamamıştır
-                                   "kapali": sorted({ad(n) for n in s["kapali"]} - {""}
-                                                    | ({k for n, k in no.items() if int(n) not in s["sende"]} if s["sende"] else set()))})
+            s = istemci.secim()
+            self.yanit(200, s and secim_adlari(s, oyun_verisi()["no"]))
         elif u.path == "/api/canli":
             try:
                 self.yanit(200, canli_mac(canli.simdi()))
@@ -343,7 +350,7 @@ class Istek(BaseHTTPRequestHandler):
             return self.yanit(200, oneri.guclular(rol, maclar, veri))
         self.yanit(200, {**oneri.oner(rol, rakip, maclar, veri, q.get("kapali", "").split(","), q.get("ben", ""),
                                       q.get("rakipler", "").split(","), q.get("takim", "").split(",")),
-                         "hedef": hedef(maclar, rol), "serit": serit_durumu(), "ban": oneri.guclular(rol, maclar, veri)["ban"], "gecmis": gecmis(maclar, rol, rakip, veri),
+                         "hedef": hedef(maclar, rol), "serit": serit_durumu(), "ban": oneri.guclular(rol, maclar, veri, q.get("ben", ""), 40)["ban"], "gecmis": gecmis(maclar, rol, rakip, veri),
                          "not": notlar().get(f"{rol}/{rakip}", ""),
                          "roller": [[r, lolkoc.ROL[r]] for r in lolkoc.ROL], "notlu": list(oneri.RAKIP[rol]),
                          "rakipAnahtar": rakip,
@@ -404,7 +411,8 @@ class Istek(BaseHTTPRequestHandler):
                 lolkoc.hesap_yaz(g["kimlik"], g["benim"] is True)
                 self.yanit(200, {})
             elif self.path == "/api/serit":
-                lolkoc.ayar_yaz(SERIT="1" if self.govde()["acik"] is True else "0")
+                g = self.govde()
+                lolkoc.ayar_yaz(**{ad: "1" if g[k] is True else "0" for k, ad in (("acik", "SERIT"), ("secim", "SECIM")) if k in g})
                 self.yanit(200, serit_durumu())
             elif self.path == "/api/anahtar":
                 anahtar_yaz(self.govde()["anahtar"].strip())

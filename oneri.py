@@ -324,8 +324,9 @@ def oner(rol, rakip, maclar, veri, kapali=(), ben="", rakipler=(), takim=()):
             "secenekler": [k for i, k in enumerate(sirali) if i < 12 or k["ustun"] or k["mac"] > 1]}
 
 
-def guclular(rol, maclar, veri):
-    """Meta sayfası: roldeki şampiyonların üst lig oranları, oyuncunun havuzuna göre ban ve havuza ekleme önerileri"""
+def guclular(rol, maclar, veri, ben="", kac=5):
+    """Meta sayfası: roldeki şampiyonların üst lig oranları, oyuncunun havuzuna göre ban ve havuza ekleme önerileri.
+    ben: bu maçta oynamak istediği şampiyon; biliniyorsa banlar havuza değil ona göre seçilir. kac: en çok kaç ban adayı"""
     istat = meta.yukle()
     lig, toplam = istat["roller"].get(rol, {}), max(1, istat["mac"])
     ad = lambda k: veri["sampiyon"][k][0]
@@ -355,12 +356,12 @@ def guclular(rol, maclar, veri):
                       "benim": benim.get(k, [0, 0])})
     liste.sort(key=lambda x: -guc(x["anahtar"]))
 
-    ban = []
-    for e in (e for e in lig if e not in ana):
-        havuz = sum(w * (.5 - ortala(*esles(k, e), 50)) for k, w in pay.items())
+    ban, ban_pay = [], {ben: 1} if ben in lig else pay
+    for e in (e for e in lig if e not in ana and e != ben):
+        havuz = sum(w * (.5 - ortala(*esles(k, e), 50)) for k, w in ban_pay.items())
         n, g = karsi.get(e, (0, 0))
         tehdit = 2 * havuz + guc(e) + .5 * (.5 - ortala(n, g, 10))
-        neden = [f"{ad(k)} oynarken üst liglerde yalnızca {yuzde(en, eg)} kazandırıyor ({en} maç)" for k in pay for en, eg in [esles(k, e)] if en >= 40 and eg / en <= .48][:2]
+        neden = [f"{ad(k)} oynarken üst liglerde yalnızca {yuzde(en, eg)} kazandırıyor ({en} maç)" for k in ban_pay for en, eg in [esles(k, e)] if en >= 40 and eg / en <= .48][:2]
         if n >= 3 and g * 2 < n:
             neden.append(f"Ona karşı {n} maçın {n - g} tanesini kaybettin")
         if lig[e]["n"] >= 50 and guc(e) >= .01:
@@ -388,5 +389,5 @@ def guclular(rol, maclar, veri):
              for a, er, e, n, g in sorted(ikilileri(rol, istat, veri), key=lambda x: -ortala(x[3], x[4], 100)) if g * 2 > n][:10]
     for x in ikili:
         x["guc"] = int(x["oran"] - x["hata"] > .5)
-    ilk = lambda x: [v for _, v in sorted(x, key=lambda y: -y[0])[:5]]
-    return {"istat": {k: istat[k] for k in ("yama", "mac", "tarih")}, "havuz": [ad(k) for k in ana], "liste": liste, "ikili": ikili, "ban": ilk(ban), "ekle": ilk(ekle)}
+    ilk = lambda x, n=5: [v for _, v in sorted(x, key=lambda y: -y[0])[:n]]
+    return {"istat": {k: istat[k] for k in ("yama", "mac", "tarih")}, "havuz": [ad(k) for k in ana], "liste": liste, "ikili": ikili, "ban": ilk(ban, kac), "ekle": ilk(ekle)}

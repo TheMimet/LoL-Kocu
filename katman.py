@@ -105,6 +105,14 @@ class Tuval:
         _g("GdipFillPolygon", self.g, f, (Nokta * 4)((x, y - r), (x + r, y), (x, y + r), (x - r, y)), 4, 0)
         _g("GdipDeleteBrush", f)
 
+    def resim(self, dosya, x, y, w, h):
+        """Resim dosyasını kutuya sığdırarak çizer"""
+        r = _al("GdipLoadImageFromFile", ctypes.c_wchar_p(dosya))
+        try:
+            _g("GdipDrawImageRectI", self.g, r, round(x), round(y), round(w), round(h))
+        finally:
+            _g("GdipDisposeImage", r)
+
     def _font(self, aile, boy):
         if (aile, boy) not in self.fontlar:
             try:

@@ -1,9 +1,10 @@
-"""Kurulu programın giriş noktası: "takipci" ile arka plan takipçisi, "serit" ile oyun içi şerit, değilse pencere."""
+"""Kurulu programın giriş noktası: "takipci" ile arka plan takipçisi, "serit" ile oyun içi şerit, "secim" ile şampiyon seçimi penceresi, değilse pencere."""
 import sys
 
+import secim
 import serit
 import takipci
 import uygulama
 
 if __name__ == "__main__":
-    (takipci if "takipci" in sys.argv else serit if "serit" in sys.argv else uygulama).calistir()
+    next((m for ad, m in (("takipci", takipci), ("serit", serit), ("secim", secim)) if ad in sys.argv), uygulama).calistir()
