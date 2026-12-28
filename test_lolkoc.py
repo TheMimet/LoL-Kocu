@@ -76,7 +76,7 @@ class Dovus(unittest.TestCase):
         self.assertEqual([(L[0]["durum"], h) for L, h in (self.anlar(*kayip, cs=2), self.anlar(*kayip, cs=9, yer=(7500, 7500)))], [("uzak", None), ("yakin", None)])
         (x,), hata = self.anlar(*(kesim(1210 + i, k, 2, xy=(7000, 7000)) for i, k in enumerate((6, 7, 8))), cs=9)  # takımı onsuz kazandı
         self.assertEqual((x["durum"], hata), ("minyon", None))
-        self.assertEqual(self.anlar(kesim(1192, 1, 6), *kayip, cs=9)[0][0]["durum"], "olu")
+        self.assertEqual(self.anlar(kesim(1175, 1, 6), *kayip, cs=9)[0][0]["durum"], "olu")
 
     def test_pes_pese_olumler_tek_savas(self):
         agir = [kesim(sn, k, 6, xy=(7000, 7000)) for sn, k in ((1210, 2), (1237, 3), (1246, 4))]
