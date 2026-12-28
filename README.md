@@ -29,6 +29,8 @@ Windows'ta çalışan Türkçe bir programdır. Küçük bir arkadaş grubu içi
 
 ![Maç öncesi: Vi karşısında ipuçları, takımların hasarı ve bu maçta dikkat edilecek hata](docs/ekran/once.jpg)
 
+Ban sırası sana gelince LoL istemcisinin hemen yanında, tek bakışta okunacak büyüklükte **en uygun ban adayı** ve yedekleri belirir. Oynamak istediğin şampiyona, kendi kayıplarına ve yamaya göre seçilir. Aynı küçük pencere sonra sana uygun şampiyonları, kilitleyince rakibine dair kısa notu gösterir; Çarp'ı unuttuysan ya da takım arkadaşının istediği şampiyonu banlamak üzereysen uyarır. Ban ve seçim hep sende.
+
 Önerilen her şampiyonun kartında rünler, yetenek sırası, eşyalar ve **hangi seviyelerde güçlü ya da zayıf olduğu** var. Yeterli maç olan şampiyonlarda eşyaların rakibin hasar türüne göre nasıl değiştiği de görünür. Rün sayfasını tek tıkla istemciye aktarabilirsin.
 
 <details>

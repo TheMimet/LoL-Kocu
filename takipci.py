@@ -1,6 +1,6 @@
-"""Arka plan takipçisi: LoL istemcisi açılınca LoL Koçu'nu, maç başlayınca (açıksa) oyun içi şeridi açar, maç bitince yeni maçları indirir.
+"""Arka plan takipçisi: LoL istemcisi açılınca LoL Koçu'nu, maç aranınca şampiyon seçimi penceresini, maç başlayınca (açıksa) oyun içi şeridi açar, maç bitince yeni maçları indirir.
 
-Çalışan programların adına bakar; istemciye yalnızca maç bitince, hangi hesabın açık olduğunu sormak için bağlanır.
+Çalışan programların adına bakar; istemciye yalnızca hangi aşamada olduğunu ve maç bitince hangi hesabın açık olduğunu sorar.
 """
 import ctypes
 import socket
@@ -13,6 +13,7 @@ from datetime import datetime
 import guncelleme
 import istemci
 import lolkoc
+import secim
 import serit
 import uygulama
 
@@ -81,6 +82,21 @@ def ac(betik, *ek):
     return subprocess.Popen([*komut, *ek], cwd=lolkoc.KOK)
 
 
+class SecimPenceresi:
+    """Maç aranmaya başlayınca seçim penceresini açar; pencere seçim bitince kendisi kapanır."""
+    def __init__(self):
+        self.pencere, self.hak = None, SERIT_DENEME
+
+    def adim(self, adlar):
+        if ISTEMCI not in adlar or OYUN in adlar or not secim.acik():
+            return
+        if istemci.evre() not in secim.EVRE:
+            self.hak = SERIT_DENEME
+        elif self.hak and not (self.pencere and self.pencere.poll() is None):
+            self.pencere = ac("secim.py")
+            self.hak -= 1
+
+
 def program_acik():
     with socket.socket() as s:
         s.settimeout(1)
@@ -95,7 +111,7 @@ def calistir():
         return  # takipçi zaten çalışıyor
     yaz(f"takipçi başladı ({guncelleme.SURUM})")
     guncelleme.baslat()
-    takip, pencere, tam = Takip(), None, False
+    takip, pencere, tam, secim_penceresi = Takip(), None, False, SecimPenceresi()
     takip.istemci = "--devam" in sys.argv  # yeniden başlarken kullanıcının kapattığı pencereyi açma
     while True:
         if uygulama.kod_ani() != uygulama.SURUM and not takip.bekleyen:  # program güncellendi: yeni kodla yeniden başla
@@ -109,6 +125,10 @@ def calistir():
                     yaz(f"{guncelleme.HAZIR['surum']} sürümü kuruluyor")
             except (lolkoc.Hata, OSError) as e:
                 yaz(f"güncelleme olmadı: {e}")
+        try:
+            secim_penceresi.adim(adlar)
+        except Exception as e:
+            serit.bir_kez(f"seçim penceresi açılamadı: {type(e).__name__}: {e}")
         for i in takip.adim(adlar, time.time()):
             try:
                 if i == "ac" and not program_acik():

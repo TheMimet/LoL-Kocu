@@ -78,9 +78,10 @@ def _sira(s):
                  if a["actorCellId"] == s["localPlayerCellId"] and a["type"] == "pick" and not a["completed"]), None)
 
 
-def _yasakta(s):
-    """Oyuncunun henüz tamamlamadığı yasaklama hamlesi var mı"""
-    return any(a["actorCellId"] == s["localPlayerCellId"] and a["type"] == "ban" and not a["completed"] for grup in s.get("actions", []) for a in grup)
+def _yasak(s):
+    """Oyuncunun henüz tamamlamadığı yasaklama hamlesi; yoksa None"""
+    return next((a for grup in s.get("actions", []) for a in grup
+                 if a["actorCellId"] == s["localPlayerCellId"] and a["type"] == "ban" and not a["completed"]), None)
 
 
 def _kapali(s):
@@ -121,8 +122,14 @@ def secim():
     except Hata:  # istemci kapalı ya da seçim tam o anda bitti
         return None
     ben = next((o for o in s["myTeam"] if o["cellId"] == s["localPlayerCellId"]), {})
+    yasak, sec = _yasak(s), _sira(s)
     return {"rol": ben.get("assignedPosition", "").upper(), "ben": ben.get("championId", 0) or ben.get("championPickIntent", 0),
-            "secebilir": _sira(s) is not None, "yasakta": _yasakta(s),
+            "secebilir": sec is not None, "yasakta": yasak is not None,
+            # sıra gerçekten oyuncuda mı; seçim başlarken hamleler listede durur ama henüz sırası gelmemiştir
+            "sira": "yasak" if yasak and yasak.get("isInProgress") else "secim" if sec and sec.get("isInProgress") else "",
+            "yasaklanan": yasak["championId"] if yasak else 0,  # yasaklamak için üstünde durduğu, henüz onaylamadığı şampiyon
+            "yasakVar": any(a["type"] == "ban" for grup in s.get("actions", []) for a in grup),
+            "buyuler": [ben.get("spell1Id", 0), ben.get("spell2Id", 0)],
             "niyet": [n for o in s["myTeam"] if o is not ben and (n := o.get("championPickIntent", 0)) > 0],
             "rakipler": [o["championId"] for o in s["theirTeam"] if o.get("championId", 0) > 0],
             "takim": [o["championId"] for o in s["myTeam"] if o is not ben and o.get("championId", 0) > 0],

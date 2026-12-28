@@ -75,7 +75,8 @@ class Secim(unittest.TestCase):
                              {"cellId": 1, "championId": 0, "assignedPosition": "jungle"}],
                   "theirTeam": [{"cellId": 5, "championId": 7}, {"cellId": 6, "championId": 0}]}
         with mock.patch.object(istemci, "_istek", side_effect=["ChampSelect", oturum, [5, 7]]):
-            self.assertEqual(istemci.secim(), {"rol": "JUNGLE", "ben": 0, "secebilir": False, "rakipler": [7], "takim": [5], "kapali": [10, 11, 5, 7], "sende": [5, 7], "yasakta": False, "niyet": []})
+            self.assertEqual(istemci.secim(), {"rol": "JUNGLE", "ben": 0, "secebilir": False, "rakipler": [7], "takim": [5], "kapali": [10, 11, 5, 7], "sende": [5, 7], "yasakta": False, "niyet": [], "sira": "",
+                                                 "yasaklanan": 0, "yasakVar": False, "buyuler": [0, 0]})
 
     def test_dereceli_yasaklar_hamlelerden_okunur(self):
         # 23.12.2026'daki gerçek dereceli seçimin biçimi: "bans" boş, rakip Teemo'yu (17) yasaklamış
@@ -125,7 +126,14 @@ class Gosterme(unittest.TestCase):
         self.s["actions"][0][0]["completed"] = False
         self.s["myTeam"].append({"cellId": 7, "championId": 0, "championPickIntent": 98})
         s = istemci.secim()
-        self.assertEqual((s["yasakta"], s["niyet"]), (True, [98]))
+        self.assertEqual((s["yasakta"], s["niyet"], s["sira"], s["yasakVar"]), (True, [98], "", True))
+        self.s["actions"][0][0].update(isInProgress=True, championId=17)
+        self.s["myTeam"][0].update(spell1Id=4, spell2Id=12)
+        s = istemci.secim()
+        self.assertEqual((s["sira"], s["yasaklanan"], s["kapali"], s["buyuler"]), ("yasak", 17, [], [4, 12]))
+        self.s["actions"][0][0]["completed"] = self.s["actions"][1][1]["isInProgress"] = True
+        s = istemci.secim()
+        self.assertEqual((s["sira"], s["yasaklanan"], s["kapali"]), ("secim", 0, [17]))
 
     def test_uygun_degilse_yazmaz(self):
         with self.assertRaisesRegex(Hata, "seçilemiyor"):
