@@ -148,8 +148,9 @@ def topla(dakika):
         for lig in ("challenger", "grandmaster", "master"):
             oyuncular += [e["puuid"] for e in (al(f"/lol/league/v4/{lig}leagues/by-queue/RANKED_SOLO_5x5", sunucu) or {}).get("entries", [])]
         random.shuffle(oyuncular)
-        bakilan = set()
-        for puuid in oyuncular:  # ARAM'da, bulunan maçların oyuncuları da listeye eklenir: lig oyuncularının çoğu ARAM oynamaz
+        bakilan, bulunan = set(), []
+        while oyuncular or bulunan:  # ARAM'da önce bulunan maçların oyuncularına bakılır: lig oyuncularının çoğu ARAM oynamaz
+            puuid = bulunan.pop(random.randrange(len(bulunan))) if bulunan else oyuncular.pop()
             if puuid in bakilan:
                 continue
             bakilan.add(puuid)
@@ -163,7 +164,7 @@ def topla(dakika):
                 m = tam and ayikla(tam, kuyruk)
                 if m:
                     if kuyruk == ARAM_KUYRUK:
-                        oyuncular += random.sample([p["puuid"] for p in tam["info"]["participants"]], 2)
+                        bulunan += random.sample([p["puuid"] for p in tam["info"]["participants"]], 2)
                     if random.random() < CIZELGE_PAYI and (c := al(f"/lol/match/v5/matches/{no}/timeline", kita)):
                         m |= cizelge_ozeti(c, m["k"])
                         if kuyruk == ARAM_KUYRUK:

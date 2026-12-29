@@ -214,12 +214,14 @@ class UstVeri(unittest.TestCase):
                 mock.patch.object(meta, "HAM", Path(t) / "ham"), mock.patch.object(meta, "ARAM_HAM", Path(t) / "aram"), mock.patch.object(meta, "OZET", Path(t) / "meta.json"), mock.patch.object(lolkoc, "KOD", Path(t)), \
                 mock.patch.object(lolkoc, "istek", istek), mock.patch.object(oneri, "oyun_verisi", return_value=VERI), mock.patch.object(oneri, "_al", return_value={"data": {}}), mock.patch("builtins.print"):
             with mock.patch.object(meta, "YERLER", ()), mock.patch.object(meta, "ARAM_YERI", ("sg2", "sea")):
-                istek_ = lambda yol, anahtar, bolge: {"entries": [{"puuid": "seax"}]} if "challenger" in yol else istek(yol, anahtar, bolge)
+                istek_ = lambda yol, anahtar, bolge: {"entries": [{"puuid": p} for p in ("seax", *"abcdefgh")]} if "challenger" in yol else istek(yol, anahtar, bolge)
                 with mock.patch.object(lolkoc, "istek", istek_):
                     meta.topla(1)
             self.assertFalse(meta.HAM.exists())
             self.assertNotIn("puuid", meta.ARAM_HAM.read_text())
-            self.assertEqual(sum("/ids" in y for _, y in yollar), 3)  # maçtan bulunan iki oyuncuya da bakıldı
+            sira = [y.split("/")[6] for _, y in yollar if "/ids" in y]
+            i = sira.index("seax")
+            self.assertEqual((len(sira), [p[:2] for p in sira[i + 1:i + 3]]), (11, ["p1", "p1"]))  # ARAM oynayanlar bulununca sıra önce onlarda
             self.assertTrue(all(b == "sea" for b, y in yollar if "/match/" in y))
             meta.OZET.write_text(json.dumps({"yama": "16.24", "mac": 50, "tarih": "2026-01-01", "roller": {"TOP": {}}}), encoding="utf-8")
             meta.ozet()  # Sihirdar Vadisi için yeni maç yok
