@@ -124,18 +124,17 @@ class Mac(unittest.TestCase):
 
 
 class Ozet(Klasor):
-    def test_oncelik_siklik_ve_etkiyle(self):
-        with mock.patch.object(meta, "yukle", return_value={"aram": {"hata": HATA}}):
-            self._oncelik()
-        L = [{"hata": {"kule": "x"}, "ben": {"kazandi": True}}]
-        self.assertEqual(aram.oncelikler(L), [("kule", 1, 1)])  # henüz ölçüm yok
-
-    def _oncelik(self):
-        r = lambda *h: {"hata": dict.fromkeys(h, "x"), "ben": {"kazandi": False}}
-        self.assertNotIn("eksik", aram.olcum())  # az oyuncuyla ölçülmüş
-        L = [r("ilk", "hasar", "kule"), r("ilk"), r("ilk"), r("olum"), r("olum"), r()]
-        self.assertEqual(aram.oncelikler(L), [("olum", 2, 0), ("ilk", 3, 0), ("hasar", 1, 0)])
-        self.assertEqual((aram.hedef(L), aram.hedef(L[:4])), ("olum", None))
+    def test_oncelik_baskalarindan_ne_kadar_fazla(self):
+        r = lambda g, *h: {"hata": dict.fromkeys(h, "x"), "ben": {"kazandi": g}}
+        L = [r(False, "ilk", "kule", "olum"), r(False, "ilk", "kule"), r(False, "kule"), r(False, "kule", "hasar"), r(True, "ilk"), r(True)]
+        # kule: kaybeden 1000 oyuncudan 800'ü, kazanan 1000'den 100'ü yapıyor; 4 mağlubiyet ve 2 galibiyette 3,4 olağan
+        hata = {"kule": [900, 100, 1100, 900], "ilk": [400, 100, 1600, 900], "olum": [600, 200, 1400, 800], "hasar": [600, 298, 1400, 702], "eksik": [10, 0, 10, 10]}
+        with mock.patch.object(meta, "yukle", return_value={"aram": {"hata": hata}}):
+            self.assertNotIn("eksik", aram.olcum())  # az oyuncuyla ölçülmüş
+            o = aram.oncelikler(L)
+            self.assertEqual([(k, n, g, round(t, 1)) for k, n, g, t in o], [("ilk", 3, 1, 1.4), ("kule", 4, 0, 3.4)])  # olum olağandan az, hasar kaybettirmiyor
+            self.assertEqual((aram.hedef(L), aram.hedef(L[:4])), ("ilk", None))
+        self.assertEqual([x[:2] for x in aram.oncelikler(L)], [("kule", 4), ("ilk", 3), ("olum", 1), ("hasar", 1)])  # henüz ölçüm yok: en sık olan
 
     def test_durum_sayfasi(self):
         import uygulama
