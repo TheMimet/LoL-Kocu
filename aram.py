@@ -167,9 +167,21 @@ def kodlar(mac):
     return [sorted(hatalar(mac, p, olumler(mac, p, dovus, olu), dovus, {}, False)) for p in mac["oyuncular"]]
 
 
+def sayimlar():
+    """{kod: (yapan oyuncu, galibiyeti, yapmayan oyuncu, galibiyeti)}: toplanan maçlarda, ölçmeye yetenler"""
+    return {k: (n, g, yn, yg) for k, (n, g, yn, yg) in (meta.yukle().get("aram") or {}).get("hata", {}).items() if n >= EN_AZ_OLCUM and yn}
+
+
 def olcum():
     """Toplanan maçlarda hatayı yapan ve yapmayan oyuncuların kazanma oranı: {kod: (varken, yokken)}"""
-    return {k: (g / n, yg / yn) for k, (n, g, yn, yg) in (meta.yukle().get("aram") or {}).get("hata", {}).items() if n >= EN_AZ_OLCUM and yn}
+    return {k: (g / n, yg / yn) for k, (n, g, yn, yg) in sayimlar().items()}
+
+
+def tipik(maclar):
+    """{kod: aynı sayıda maç kazanıp kaybeden oyuncularda hatanın görüldüğü ortalama maç sayısı}. Kaybeden takımda hata
+    kendiliğinden artar (kuleler zaten düşer); kazanılan ve kaybedilen maçlar bu yüzden ayrı sayılır"""
+    G = sum(r["ben"]["kazandi"] for r in maclar)
+    return {k: G * g / max(1, g + yg) + (len(maclar) - G) * (n - g) / max(1, n - g + yn - yg) for k, (n, g, yn, yg) in sayimlar().items()}
 
 
 def notlar(mac, bek, hasarla=True):
@@ -205,12 +217,12 @@ def yukle(adet=100, kimlik=None):
 # --- Bütün maçlar ----------------------------------------------------------
 
 def oncelikler(maclar):
-    """Oyuncunun ARAM hataları, en pahalısı önce: (kod, kaç maçta, o maçlarda galibiyet). Pahası, sıklığı ile ölçülen farkın çarpımıdır;
-    henüz ölçülmemiş hatalar öbürlerinin ortasında sayılır"""
-    fark = {k: yok - var for k, (var, yok) in olcum().items()}
-    orta = sum(fark.values()) / len(fark) if fark else 1
+    """Oyuncunun ARAM hataları: (kod, kaç maçta, o maçlarda galibiyet, tipik() ya da None). Başkalarından en çok fazlası olan önce;
+    başkalarından sık yapmadığı hata girmez. Henüz ölçülmemişler öbürlerinin ortası kadar olağan sayılır"""
+    fark, olagan = {k: yok - var for k, (var, yok) in olcum().items()}, tipik(maclar)
+    orta = sum(olagan.values()) / len(olagan) if olagan else 0
     say = {k: [r["ben"]["kazandi"] for r in maclar if k in r["hata"]] for k in COZUM if fark.get(k, 1) >= EN_AZ_FARK}
-    return sorted(((k, len(L), sum(L)) for k, L in say.items() if L), key=lambda x: -x[1] * fark.get(x[0], orta))
+    return sorted(((k, len(L), sum(L), olagan.get(k)) for k, L in say.items() if len(L) > olagan.get(k, 0)), key=lambda x: olagan.get(x[0], orta) - x[1])
 
 
 HEDEF = {"olum": "Canın azalınca geri çekil", "ilk": "Dövüşe ilk giren sen olma", "eksik": "İki kişi eksikken dövüşme", "kule": "Dalga kulendeyken ölme",
@@ -272,5 +284,5 @@ def sayfa(maclar, veri, bul, kisi):
                       "olumler": r["olumler"], "dovus": r["dovus"], "hatalar": [[COZUM[k][0], v, COZUM[k][1]] for k, v in r["hata"].items() if k not in etki or etki[k][1] - etki[k][0] >= EN_AZ_FARK],
                       "augment": [m.get("augmentAd", {}).get(str(a), "") for a in b.get("augment", [])],
                       "kisiler": [kisi(p, b, n[p["pid"]]) | {"alinan": p.get("alinan", 0)} for p in m["oyuncular"]], "takimlar": lolkoc.takim_ozeti(m)})
-    return {"maclar": liste, "hatalar": [{"kod": k, "ad": COZUM[k][0], "cozum": COZUM[k][1], "n": n, "g": g, "etki": etki.get(k)} for k, n, g in oncelikler(maclar)],
+    return {"maclar": liste, "hatalar": [{"kod": k, "ad": COZUM[k][0], "cozum": COZUM[k][1], "n": n, "g": g, "etki": etki.get(k), "tipik": t} for k, n, g, t in oncelikler(maclar)],
             "meta": ust_liste(veri, maclar) if veri else {"yama": "", "mac": 0, "liste": []}}
